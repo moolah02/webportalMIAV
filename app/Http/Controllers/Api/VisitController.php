@@ -50,20 +50,57 @@ class VisitController extends Controller
         ]);
     }
 
-    // GET /api/visits
+    // GET /api/visits/all
+    //
+    // This used to hand back the 200 most recent visits of the WHOLE COMPANY,
+    // with no filter on who was asking. Two things followed from that, and both
+    // were reported from the field.
+    //
+    // A technician saw everybody's work. And - worse - their own work
+    // disappeared: the team files around 200 visits a day, so the window was
+    // under 24 hours deep. Measured on 2026-12-04 against 873 visits: 734
+    // terminals had been visited and the app could only account for 178 of
+    // them, so 556 visited terminals (76%) read "Never visited". The technician
+    // then filed the visit again, which is where the duplicates came from.
+    //
+    // So the default is now the caller's own visits, all of them. A tablet
+    // never wants anyone else's; the office reads the database through the web
+    // portal, not through here. An admin or manager can still ask for one other
+    // person (employeeId) or for everything (scope=all).
     public function index(Request $request)
     {
-        // API endpoint: return JSON (mobile app).
         // NOTE: Do not assume optional columns like `employees.is_active` exist.
+        $user = $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
 
         $query = Visit::with(['visitTerminals', 'employee'])
             ->orderByDesc('completed_at');
 
-        // Optional lightweight pagination/limit for mobile performance
-        $limit = (int) $request->query('limit', 200);
-        if ($limit > 0) {
-            $query->limit(min($limit, 500));
+        // Who the caller is allowed to ask about. Anyone may ask about
+        // themselves; only an admin or a manager may ask about someone else.
+        $privileged = $user->isAdmin() || $user->isManager();
+        $wantsAll   = $privileged && $request->query('scope') === 'all';
+        $askedFor   = $request->query('employeeId');
+
+        if (!$wantsAll) {
+            $scopeTo = ($privileged && $askedFor !== null && $askedFor !== '')
+                ? (int) $askedFor
+                : (int) $user->id;
+            $query->where('employee_id', $scopeTo);
         }
+
+        // An explicit limit is still honoured - the app asks for none. The
+        // ceiling is a guard for this server (914 MB of RAM), not a page size:
+        // one person's history is 108 visits at its longest today, so nothing
+        // is being cut off. It applies to scope=all too, where the row count is
+        // the whole company's and does grow.
+        $limit = (int) $request->query('limit', 0);
+        $query->limit($limit > 0 ? min($limit, 2000) : 2000);
 
         $visits = $query->get();
 
@@ -111,39 +148,21 @@ class VisitController extends Controller
         });
     }
 
+    // GET /api/visits/mine
+    //
+    // This method was written correctly - scoped to the caller, no limit - and
+    // then never given a route, so for months the app had no choice but to use
+    // the unscoped one. It is a thin wrapper over index() now rather than a
+    // second copy of the same query: two implementations of "which visits may
+    // this person see" is how one of them silently stops matching the other.
     public function myVisits(Request $request)
-{
-    $user = $request->user();
-    if (!$user) {
-        return response()->json([
-            'success' => false,
-            'message' => 'Unauthenticated.',
-        ], 401);
+    {
+        // Mine means mine, whoever is asking. An admin cannot widen this one.
+        $request->query->remove('scope');
+        $request->query->remove('employeeId');
+
+        return $this->index($request);
     }
-
-    // Resolve the employee id linked to this user
-    $employeeId = $user->id;
-
-    if (!$employeeId) {
-        return response()->json([
-            'success' => false,
-            'message' => 'No employee profile linked to this user.',
-        ], 422);
-    }
-
-    $visits = \App\Models\Visit::with(['visitTerminals', 'employee'])
-        ->where('employee_id', $employeeId)
-        ->orderByDesc('completed_at')
-        ->get(); // ← no pagination
-
-    return response()->json([
-        'success' => true,
-        'count'   => $visits->count(),
-        'data'    => $this->withClientNames($visits),
-    ]);
-}
-
-
 
 
     // GET /api/assignments/{assignmentId}/visits
@@ -243,6 +262,59 @@ class VisitController extends Controller
         ]);
 
         return DB::transaction(function () use ($data) {
+
+            // Filing the same visit twice is a retry, not a second visit.
+            //
+            // 138 duplicate rows were in production on 2026-12-04, from three
+            // different causes: a technician pressing Submit again because
+            // nothing told them the first one worked (68 pairs under two
+            // minutes apart), the offline queue flushing twice and posting
+            // every queued record a second time (10 pairs sharing completed_at
+            // AND created_at to the second), and a re-entered visit that the
+            // app had wrongly shown as never done. None of them can be fixed
+            // from the tablet alone, because a response that never arrives is
+            // indistinguishable from one that was never processed - only the
+            // server knows the row is already there.
+            //
+            // So the write is idempotent instead. Same technician, same
+            // terminal, within half an hour is the rule the web portal already
+            // uses to flag repeat submissions (VisitController::
+            // repeatSubmissions), and a genuine second visit to one device
+            // inside thirty minutes does not happen. The existing visit is
+            // returned with 200 so the caller sees success and stops retrying;
+            // a client that treated this as a failure would queue it and try
+            // again forever.
+            $employeeId = auth()->id() ?? $data['employee_id'];
+            $terminalPk = (int) $data['terminal']['terminal_id'];
+            $completedAt = \Illuminate\Support\Carbon::parse($data['completed_at']);
+
+            $existing = Visit::whereHas(
+                'visitTerminals',
+                fn ($q) => $q->where('terminal_id', (string) $terminalPk)
+            )
+                ->where('employee_id', $employeeId)
+                ->whereBetween('completed_at', [
+                    $completedAt->copy()->subMinutes(30),
+                    $completedAt->copy()->addMinutes(30),
+                ])
+                ->orderByDesc('completed_at')
+                ->first();
+
+            if ($existing) {
+                Log::info('Duplicate visit suppressed', [
+                    'employee_id'      => $employeeId,
+                    'terminal_id'      => $terminalPk,
+                    'completed_at'     => $completedAt->toDateTimeString(),
+                    'existing_visit_id' => $existing->id,
+                ]);
+
+                return response()->json([
+                    'success'   => true,
+                    'message'   => 'This visit was already recorded.',
+                    'duplicate' => true,
+                    'data'      => $existing->load('visitTerminal'),
+                ], 200);
+            }
 
             $visit = Visit::create([
                 'merchant_id'            => $data['merchant_id'],

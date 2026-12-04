@@ -167,7 +167,13 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 Route::middleware('auth:sanctum')->prefix('visits')->group(function () {
-    Route::get('/all', [VisitController::class, 'index']);     // ?assignmentId=&employeeId=&merchantId=&dateFrom=&dateTo=
+    // Defaults to the caller's OWN visits, all of them. ?employeeId= and
+    // ?scope=all are honoured for an admin or a manager only, and ?limit=
+    // for anyone. The old comment here advertised assignmentId, merchantId,
+    // dateFrom and dateTo; none of those were ever implemented.
+    Route::get('/all', [VisitController::class, 'index']);      // ?employeeId= &scope=all &limit=
+    // Must stay above /{visit}, which is model-bound and would swallow "mine".
+    Route::get('/mine', [VisitController::class, 'myVisits']);
     Route::post('/', [VisitController::class, 'store']);
     Route::get('/{visit}', [VisitController::class, 'show']);
     Route::put('/{visit}', [VisitController::class, 'update']);

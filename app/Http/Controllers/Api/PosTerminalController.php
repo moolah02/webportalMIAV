@@ -377,13 +377,25 @@ public function index(Request $request)
 
     // Apply filters
     if ($request->filled('search')) {
-        $search = $request->search;
-        $query->where(function($q) use ($search) {
-            $q->where('terminal_id', 'like', "%{$search}%")
-              ->orWhere('merchant_name', 'like', "%{$search}%")
-              ->orWhere('merchant_contact_person', 'like', "%{$search}%")
-              ->orWhere('physical_address', 'like', "%{$search}%");
-        });
+        // Every word has to appear somewhere, but not in one run of characters
+        // and not in the order typed. This was a single LIKE %search% over the
+        // whole string, which matched a contiguous substring only: "Leoun Kats"
+        // found the device and "leoun  katsidzira" - the same name with two
+        // spaces in it - found nothing, as would the words the other way round.
+        // Somebody reading a name off a shopfront types it as they see it.
+        $terms = preg_split('/\s+/', trim((string) $request->search), -1, PREG_SPLIT_NO_EMPTY);
+
+        foreach ($terms as $term) {
+            $query->where(function ($q) use ($term) {
+                $q->where('terminal_id', 'like', "%{$term}%")
+                  ->orWhere('merchant_name', 'like', "%{$term}%")
+                  ->orWhere('merchant_contact_person', 'like', "%{$term}%")
+                  ->orWhere('physical_address', 'like', "%{$term}%")
+                  // The serial is on a sticker on the device. A technician
+                  // standing in front of one could not search by it.
+                  ->orWhere('serial_number', 'like', "%{$term}%");
+            });
+        }
     }
 
     if ($request->filled('client_id')) {

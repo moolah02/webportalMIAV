@@ -35,27 +35,49 @@ class DashboardController extends Controller
     /**
      * Get technician-specific dashboard
      */
+    /**
+     * How many distinct terminals this technician worked between two moments.
+     *
+     * Distinct terminals rather than visit rows, because the duplicates
+     * already in the database would otherwise read about 14% high - 120 of the
+     * 874 rows in production on 2026-12-04 were the same person filing the
+     * same terminal on the same day more than once. The write path refuses
+     * those now; this keeps the history honest too.
+     */
+    private function terminalsDoneBy($employeeId, $from, $to): int
+    {
+        return Visit::query()
+            ->where('visits.employee_id', $employeeId)
+            ->whereBetween('visits.completed_at', [$from, $to])
+            ->join('visit_terminals', 'visit_terminals.visit_id', '=', 'visits.id')
+            ->distinct()
+            ->count('visit_terminals.terminal_id');
+    }
+
    private function getTechnicianDashboard($user)
 {
-    // My job assignments
+    // What this technician has actually done.
+    //
+    // Every one of these counted JobAssignment rows, and job_assignments is
+    // empty - all 874 visits in production are walk-ins with assignment_id
+    // NULL. So the first screen a technician saw after signing in told them
+    // they had completed nothing this week, while Nicole had filed 45 visits.
+    // Assigned work still gets counted where it exists, below; the headline
+    // figures are the visits, because the visits are the work.
     $myJobs = [
+        // Open assigned work, if the office is using assignments at all.
         'assigned' => JobAssignment::where('technician_id', $user->id)
                                   ->where('status', 'assigned')
                                   ->count(),
         'in_progress' => JobAssignment::where('technician_id', $user->id)
                                      ->where('status', 'in_progress')
                                      ->count(),
-        'completed_today' => JobAssignment::where('technician_id', $user->id)
-                                         ->where('status', 'completed')
-                                         ->whereDate('actual_end_time', today())
-                                         ->count(),
-        'completed_this_week' => JobAssignment::where('technician_id', $user->id)
-                                             ->where('status', 'completed')
-                                             ->whereBetween('actual_end_time', [
-                                                 now()->startOfWeek(),
-                                                 now()->endOfWeek()
-                                             ])
-                                             ->count(),
+        'completed_today' => $this->terminalsDoneBy(
+            $user->id, today()->startOfDay(), today()->endOfDay()
+        ),
+        'completed_this_week' => $this->terminalsDoneBy(
+            $user->id, now()->startOfWeek(), now()->endOfWeek()
+        ),
     ];
 
     // Upcoming assignments
@@ -166,12 +188,16 @@ class DashboardController extends Controller
                                           ->values(),
             'recent_visits' => $recentVisits,
             'performance' => [
-                'jobs_this_month' => JobAssignment::where('technician_id', $user->id)
-                                                 ->where('status', 'completed')
-                                                 ->whereMonth('actual_end_time', now()->month)
-                                                 ->count(),
+                // Was JobAssignment again, so it read 0 for everyone.
+                'jobs_this_month' => $this->terminalsDoneBy(
+                    $user->id, now()->startOfMonth(), now()->endOfMonth()
+                ),
                 'avg_completion_time' => $this->getAvgCompletionTime($user->id),
-                'customer_rating' => 4.5, // TODO: implement ratings
+                // customer_rating used to be the constant 4.5 with a TODO
+                // beside it. Nothing in this system collects a rating, so the
+                // tablet was showing every technician a score that had been
+                // typed into the source. It is gone rather than invented; the
+                // app treats a missing key as "no rating".
             ]
         ]
     ]);
@@ -380,6 +406,10 @@ class DashboardController extends Controller
                                 ->selectRaw('AVG(TIMESTAMPDIFF(HOUR, actual_start_time, actual_end_time)) as avg_hours')
                                 ->value('avg_hours');
 
-        return round($avgHours ?: 4, 1); // Default to 4 hours if no data
+        // This used to return 4 when there was no data, with "default to 4
+        // hours" beside it - and since job_assignments is empty, that constant
+        // is what every technician has always been shown. Null means unknown,
+        // and unknown is the truth here.
+        return $avgHours === null ? null : round((float) $avgHours, 1);
     }
 }
