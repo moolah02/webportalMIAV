@@ -86,6 +86,8 @@ class TechnicianVisitMirror
 
             $model = $vt->terminal_model ?? $vt->device_type ?? ($t['device_type'] ?? ($t['terminal_model'] ?? null));
 
+            $signature = self::signatureUrl($visit->signature);
+
             // What the visit actually found. This used to be the constant
             // 'completed' for every visit, which made any report of outcomes
             // say nothing. Values come from the enum the column already
@@ -139,6 +141,15 @@ class TechnicianVisitMirror
                     // itself was not keeping the reading the tablet sent.
                     'latitude'                     => $visit->latitude,
                     'longitude'                    => $visit->longitude,
+                    // The merchant's sign-off, for the clause 10 reports. These
+                    // two columns have existed since technician_visits was
+                    // created and nothing has ever written to them, because the
+                    // tablet sent the word "signature" instead of a signature.
+                    // Only a real one is mirrored - see signatureUrl().
+                    'merchant_signature_path'      => $signature,
+                    'merchant_sign_off_name'       => $signature === null
+                        ? null
+                        : ($visit->contact_person ?: null),
                 ]
             );
 
@@ -150,6 +161,27 @@ class TechnicianVisitMirror
             ]);
             return 'failed';
         }
+    }
+
+    /**
+     * A signature, or null if what arrived is not one.
+     *
+     * Every visit filed before 2026-12-04 carries the literal string
+     * "signature" in this column - the tablet hard-coded it and the API
+     * validated it as `required|string`, which a placeholder satisfies. A real
+     * one is now a URL to an uploaded PNG. Anything that is not a URL is the
+     * old placeholder and must not be mirrored, or the reports would show
+     * every historical visit as signed off.
+     */
+    private static function signatureUrl($value): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '' || ! preg_match('#^https?://#i', $value)) {
+            return null;
+        }
+
+        // merchant_signature_path is a varchar(255).
+        return mb_strlen($value) > 255 ? null : $value;
     }
 
     private function resolvePosTerminal($terminalId): ?PosTerminal
