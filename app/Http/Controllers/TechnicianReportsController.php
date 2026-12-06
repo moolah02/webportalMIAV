@@ -9,20 +9,67 @@ use Carbon\Carbon;
 
 class TechnicianReportsController extends Controller
 {
+    /**
+     * pos_terminals.id => the terminal's real code, for the visits on hand.
+     *
+     * A visit's `terminal` blob stores terminal_id as the pos_terminals
+     * PRIMARY KEY - a row number like 67095 - so printing it put a row number
+     * in the Terminal column of this report and of its CSV. The code everyone
+     * outside the database knows the device by (TGK80002) is only in
+     * pos_terminals, so it is fetched once per request for all the visits
+     * being rendered rather than per row.
+     */
+    private array $codes = [];
+
+    private function loadCodes($visits): void
+    {
+        $ids = collect($visits)
+            ->map(fn ($v) => is_array($v->terminal) ? ($v->terminal['terminal_id'] ?? null) : null)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->diff(array_keys($this->codes));
+
+        if ($ids->isNotEmpty()) {
+            $this->codes += \App\Models\PosTerminal::whereIn('id', $ids)
+                ->pluck('terminal_id', 'id')
+                ->all();
+        }
+    }
+
+    /** The real code, or null when the visit points at a terminal that is gone. */
+    private function codeFor(Visit $v): ?string
+    {
+        $id = is_array($v->terminal) ? ($v->terminal['terminal_id'] ?? null) : null;
+        if (!$id) {
+            return null;
+        }
+
+        if (!array_key_exists((int) $id, $this->codes)) {
+            $this->loadCodes([$v]);
+        }
+
+        return $this->codes[(int) $id] ?? null;
+    }
+
     public function index(Request $request)
     {
         $query = $this->buildQuery($request);
         $visits = $query->paginate(25)->withQueryString();
 
+        $this->loadCodes($visits->items());
+        $codes = $this->codes;
+
         $stats = $this->calcStats($request);
         $technicians = Employee::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
 
-        return view('reports.technician-visits', compact('visits', 'stats', 'technicians'));
+        return view('reports.technician-visits', compact('visits', 'stats', 'technicians', 'codes'));
     }
 
     public function filter(Request $request)
     {
         $visits = $this->buildQuery($request)->get();
+        $this->loadCodes($visits);
         $stats  = $this->calcStats($request);
 
         return response()->json([
@@ -42,6 +89,7 @@ class TechnicianReportsController extends Controller
     public function export(Request $request)
     {
         $visits = $this->buildQuery($request)->get();
+        $this->loadCodes($visits);
 
         $filename = 'visit-reports-' . date('Y-m-d') . '.csv';
         $headers  = [
@@ -61,7 +109,7 @@ class TechnicianReportsController extends Controller
                     $v->merchant_id,
                     optional($v->employee)->full_name ?? $v->employee_id,
                     $v->assignment_id,
-                    $v->terminal['terminal_id'] ?? '',
+                    $this->codeFor($v) ?? '',
                     $v->completed_at ? 'Completed' : 'Pending',
                     $v->visit_summary,
                     $v->action_points,
@@ -162,7 +210,7 @@ class TechnicianReportsController extends Controller
             'merchant_id'  => $v->merchant_id,
             'employee_name'=> optional($v->employee)->full_name ?? ('Employee #' . $v->employee_id),
             'assignment_id'=> $v->assignment_id,
-            'terminal_id'  => $v->terminal['terminal_id'] ?? null,
+            'terminal_id'  => $this->codeFor($v),
             'status'       => $v->completed_at ? 'completed' : 'pending',
             'visit_summary'=> $v->visit_summary,
             'action_points'=> $v->action_points,

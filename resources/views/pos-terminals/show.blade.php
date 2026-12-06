@@ -89,15 +89,10 @@
 <meta name="csrf-token" content="{{ csrf_token() }}">
 
 @php
-$statusBadge = [
-    'active'      => 'badge-green',
-    'inactive'    => 'badge-gray',
-    'maintenance' => 'badge-yellow',
-    'offline'     => 'badge-gray',
-    'faulty'      => 'badge-red',
-    // A device nobody has visited makes no claim either way.
-    'unseen'      => 'badge-gray',
-][$posTerminal->status ?? 'unseen'] ?? 'badge-gray';
+// From the model, off the EFFECTIVE status - the last reading a visit
+// recorded - so this page says the same thing as the Devices list and the
+// dashboards rather than reading `status`, which nothing writes.
+$statusBadge = $posTerminal->statusBadgeClass();
 @endphp
 
 <div class="pt-show">

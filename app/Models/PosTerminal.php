@@ -103,15 +103,50 @@ class PosTerminal extends Model
         'maintenance' => 'Needs attention',
         'faulty' => 'Faulty',
         'decommissioned' => 'Decommissioned',
+        // A technician went and the device was not there. This is by far the
+        // commonest thing a visit finds, and until now it had nowhere to go:
+        // the device kept reading "Not yet visited" to the office, which is
+        // the opposite of what happened. It is deliberately NOT 'offline' -
+        // offline means present and not transacting.
+        'not_found' => 'Not found',
+        // Refused at the door, so the visit came away with no reading.
+        'no_access' => 'No access',
+        // The app has written this since long before any of the above, and
+        // nothing ever gave it a label - so 70 devices a technician had found
+        // and reported on displayed the raw database word.
+        'inactive'  => 'Not working',
     ];
 
-    /** The label for whatever this device's status currently is. */
+    /**
+     * The label for whatever this device's status currently is.
+     *
+     * Reads the EFFECTIVE status - the last reading a visit recorded, falling
+     * back to the lifecycle column. The two differ, and this used to read only
+     * the lifecycle one: `status` has never been written by anything and sits
+     * at 'unseen' on all 18,552 rows, so the Devices list called every device
+     * "Not yet visited" however many times a technician had been to it. The
+     * dashboards had it right all along - they already group by
+     * EFFECTIVE_STATUS_SQL - so the list disagreed with the dashboard beside it.
+     */
     public function statusLabel(): string
     {
-        $status = strtolower((string) ($this->status ?? ''));
+        $status = strtolower((string) ($this->current_status ?: $this->status));
 
         return self::STATUS_LABELS[$status]
-            ?? ($status === '' ? 'Not yet visited' : ucfirst($status));
+            ?? ($status === '' ? 'Not yet visited' : ucfirst(str_replace('_', ' ', $status)));
+    }
+
+    /** The badge colour for the effective status, so every view agrees. */
+    public function statusBadgeClass(): string
+    {
+        return match (strtolower((string) ($this->current_status ?: $this->status))) {
+            'active'      => 'badge-green',
+            'faulty', 'not_found', 'inactive' => 'badge-red',
+            'maintenance', 'no_access' => 'badge-yellow',
+            // 'offline', 'decommissioned', and a device the office has only
+            // ever had on paper, which makes no claim either way.
+            default       => 'badge-gray',
+        };
     }
 
     /** True while no field visit has ever recorded a state for this device. */

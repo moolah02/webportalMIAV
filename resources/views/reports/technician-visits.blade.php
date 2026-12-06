@@ -154,6 +154,9 @@
                     @forelse($visits as $visit)
                     @php
                         $terminal = is_array($visit->terminal) ? $visit->terminal : [];
+                        // $terminal['terminal_id'] is the pos_terminals row number,
+                        // not the device's code - $codes maps one to the other.
+                        $terminalCode = $codes[(int) ($terminal['terminal_id'] ?? 0)] ?? null;
                         // Only photos that actually reached the server are counted; a
                         // failed upload leaves a link to nothing behind.
                         $evidence = array_values(array_filter(
@@ -178,8 +181,8 @@
                         </td>
                         <td class="mv-mono" style="font-size:12px;">{{ $visit->assignment_id ?? '—' }}</td>
                         <td>
-                            @if(!empty($terminal['terminal_id']))
-                                <span class="tv-code">{{ $terminal['terminal_id'] }}</span>
+                            @if(!empty($terminalCode))
+                                <span class="tv-code">{{ $terminalCode }}</span>
                                 @if(!empty($terminal['status']))
                                     <div class="tv-sub" style="margin-top:2px;">{{ $terminal['status'] }}</div>
                                 @endif
