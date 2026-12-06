@@ -473,6 +473,7 @@
                 {{-- What a visit found. "Not found" is the commonest outcome in
                      the field and is deliberately separate from "Not yet
                      visited": somebody went and the device was not there. --}}
+                <option value="discovered"   {{ request('status') == 'discovered'   ? 'selected' : '' }}>Found on site</option>
                 <option value="inactive"     {{ request('status') == 'inactive'     ? 'selected' : '' }}>Not working</option>
                 <option value="not_found"    {{ request('status') == 'not_found'    ? 'selected' : '' }}>Not found</option>
                 <option value="no_access"    {{ request('status') == 'no_access'    ? 'selected' : '' }}>No access</option>

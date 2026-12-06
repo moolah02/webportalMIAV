@@ -324,6 +324,16 @@ public function store(Request $request)
     // until a technician actually reports what they found.
     $data['source'] = $data['source'] ?? 'field_discovery';
 
+    // ...with one exception. Falling back left a device discovered in the
+    // field reading "Not yet visited", which is the one thing it cannot be:
+    // a technician was standing at it, reading its serial number off the
+    // case. It is recorded as seen but not assessed. Nothing is claimed about
+    // whether it works - that still waits for a visit, and the moment one is
+    // filed TerminalStatusFromVisit replaces this.
+    if (($data['source'] === 'field_discovery') && empty($data['current_status'])) {
+        $data['current_status'] = 'discovered';
+    }
+
     // Region and province are one idea with two column names, and `region` is
     // the one the portal reads. A device discovered in the field should land
     // with both set and its region_id resolved, exactly as an imported or
