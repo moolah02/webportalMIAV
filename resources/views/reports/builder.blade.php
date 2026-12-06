@@ -434,6 +434,12 @@
                     <svg class="mv-i" aria-hidden="true"><use href="#i-sliders"/></svg>Guided Report
                 </button>
 
+                @if($canRunSql)
+                <button @click="showSqlModal=true" class="rb-btn rb-btn-outline">
+                    <svg class="mv-i" aria-hidden="true"><use href="#i-database"/></svg>SQL Query
+                </button>
+                @endif
+
                 <button @click="openTemplateModal()" class="rb-btn rb-btn-outline">
                     <svg class="mv-i" aria-hidden="true"><use href="#i-layers"/></svg>Templates
                 </button>
@@ -960,6 +966,31 @@
         </div>
     </div>
 
+    {{-- Advanced SQL query --}}
+    @if($canRunSql)
+    <div x-show="showSqlModal" x-transition class="rb-backdrop" @click.self="showSqlModal=false">
+        <div class="rb-modal-lg" style="width:760px;max-height:85vh;">
+            <div class="rb-modal-head">
+                <h3>Advanced SQL Query</h3>
+                <button type="button" @click="showSqlModal=false" class="rb-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <p style="font-size:12px;color:var(--rb-sub);margin:0 0 10px;">
+                Read-only SELECT queries only. Use the reporting tables: POS terminals, clients, regions, visits, technician visits, visit terminals, tickets, assignments, and projects.
+            </p>
+            <textarea x-model="sqlQuery" class="rb-input" rows="12" spellcheck="false"
+                      style="height:230px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;line-height:1.55;"
+                      placeholder="SELECT technician_visits.terminal_condition, COUNT(*) AS issue_count&#10;FROM technician_visits&#10;WHERE technician_visits.issues_found IS NOT NULL&#10;GROUP BY technician_visits.terminal_condition&#10;ORDER BY issue_count DESC"></textarea>
+            <div class="rb-modal-foot">
+                <button @click="showSqlModal=false" class="rb-btn rb-btn-outline">Cancel</button>
+                <button @click="runSqlQuery()" :disabled="loading || !sqlQuery.trim()" class="rb-btn rb-btn-primary">
+                    <span x-show="!loading">Run SQL Query</span>
+                    <span x-show="loading">Running...</span>
+                </button>
+            </div>
+        </div>
+    </div>
+    @endif
+
     {{-- Data source confirm --}}
     <div x-show="showSourceConfirm" x-transition class="rb-backdrop">
         <div class="rb-modal rb-confirm">
@@ -998,12 +1029,14 @@ document.addEventListener('alpine:init', () => {
     showSaveModal:      false,
     showTemplateModal:  false,
     showGuidedModal:    false,
+    showSqlModal:       false,
     showSourceConfirm:  false,
     pendingBaseTable:   '',
     availableTemplates: [],
 
     fields: [],
     guidedWhere: [],
+    sqlQuery: '',
     guidedForm: {
       baseTable: 'technician_visits',
       measure: 'COUNT',
@@ -1726,6 +1759,30 @@ document.addEventListener('alpine:init', () => {
       const said = body && (body.error || body.message);
       if (said) return said;
       return `The server could not complete that request (HTTP ${res.status}).`;
+    },
+
+    async runSqlQuery() {
+      if (!this.sqlQuery.trim()) { this.errorMessage = 'Enter a SQL query.'; return; }
+      this.loading = true;
+      this.errorMessage = '';
+      try {
+        const res = await this.postJson('/api/report/sql-preview', { sql: this.sqlQuery, limit: 1000 });
+        if (!res.ok) { this.errorMessage = await this.failureText(res); return; }
+        const r = await res.json();
+        if (r.success) {
+          this.reportData = r.data;
+          this.reportTotal = r.total ?? r.count ?? r.data.length;
+          this.reportColumns = r.data.length ? Object.keys(r.data[0]) : [];
+          this.showSqlModal = false;
+          this.successMessage = `SQL query returned ${r.count} row${r.count === 1 ? '' : 's'}.`;
+        } else {
+          this.errorMessage = r.error || 'The SQL query could not be run.';
+        }
+      } catch(e) {
+        this.errorMessage = 'SQL query failed: ' + e.message;
+      } finally {
+        this.loading = false;
+      }
     },
 
     async runReport() {

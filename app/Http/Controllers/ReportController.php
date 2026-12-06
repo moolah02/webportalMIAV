@@ -28,6 +28,83 @@ class ReportController extends Controller
        // $this->middleware('auth');
     }
 
+    public function previewSql(Request $request): JsonResponse
+    {
+        try {
+            $user = Auth::user();
+            if (!$user->isAdmin() && !$user->hasPermission('manage-report-templates') && !$user->hasPermission('run-advanced-reports')) {
+                return response()->json(['success' => false, 'error' => 'You do not have permission to run SQL reports.'], 403);
+            }
+
+            $validated = $request->validate([
+                'sql' => 'required|string|max:10000',
+                'limit' => 'sometimes|integer|min:1|max:1000',
+            ]);
+
+            $sql = $this->validateReadOnlySql($validated['sql']);
+            $limit = min($validated['limit'] ?? 100, 1000);
+
+            if (!preg_match('/\blimit\s+(\d+)/i', $sql, $limitMatch)) {
+                $sql .= ' LIMIT ' . $limit;
+            } elseif ((int) $limitMatch[1] > $limit) {
+                $sql = preg_replace('/\blimit\s+\d+/i', 'LIMIT ' . $limit, $sql);
+            }
+
+            $rows = DB::select($sql);
+            $data = array_map(fn ($row) => (array) $row, $rows);
+
+            ReportRun::create([
+                'user_id' => $user->id,
+                'payload' => ['sql_preview' => true, 'sql' => $sql],
+                'result_count' => count($data),
+                'executed_at' => now(),
+                'action' => 'preview',
+                'format' => null,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return response()->json(['success' => true, 'data' => $data, 'count' => count($data), 'total' => count($data), 'sql' => $sql]);
+        } catch (Exception $e) {
+            return response()->json(['success' => false, 'error' => $e->getMessage()], 400);
+        }
+    }
+
+    private function validateReadOnlySql(string $sql): string
+    {
+        $sql = trim($sql);
+        $sql = preg_replace('/;\s*$/', '', $sql);
+
+        if (!preg_match('/^\s*select\b/i', $sql)) {
+            throw new Exception('Only SELECT queries are allowed.');
+        }
+        if (str_contains($sql, ';') || str_contains($sql, '--') || str_contains($sql, '/*') || str_contains($sql, '*/')) {
+            throw new Exception('Multiple statements and SQL comments are not allowed.');
+        }
+
+        $forbidden = '/\b(insert|update|delete|drop|alter|truncate|create|rename|grant|revoke|call|execute|set|use|begin|commit|rollback|lock|unlock|sleep|benchmark|load_file|into\s+outfile|information_schema|mysql\.user|employees)\b/i';
+        if (preg_match($forbidden, $sql)) {
+            throw new Exception('This query contains an operation or table that is not allowed in report SQL.');
+        }
+
+        preg_match_all('/\b(?:from|join)\s+`?([a-zA-Z0-9_]+)`?/i', $sql, $matches);
+        $allowedTables = [
+            'pos_terminals', 'clients', 'regions', 'visits', 'technician_visits',
+            'visit_terminals', 'tickets', 'job_assignments', 'projects'
+        ];
+        foreach ($matches[1] as $table) {
+            if (!in_array(strtolower($table), $allowedTables, true)) {
+                throw new Exception('Table is not available to report SQL: ' . $table);
+            }
+        }
+
+        if (preg_match('/\boffset\b/i', $sql)) {
+            throw new Exception('OFFSET is not allowed; use LIMIT instead.');
+        }
+
+        return $sql;
+    }
+
     public function preview(Request $request): JsonResponse
     {
         try {

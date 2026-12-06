@@ -36,6 +36,7 @@ class ReportBuilderController extends Controller
         $canMakeGlobal       = $user->isAdmin() || $user->hasPermission('manage-report-templates');
         $canPreviewReports   = true;
         $canExportReports    = true;
+        $canRunSql           = $user->isAdmin() || $user->hasPermission('manage-report-templates') || $user->hasPermission('run-advanced-reports');
 
         return view('reports.builder', compact(
             'fields',
@@ -43,7 +44,8 @@ class ReportBuilderController extends Controller
             'canManageTemplates',
             'canMakeGlobal',
             'canPreviewReports',
-            'canExportReports'
+            'canExportReports',
+            'canRunSql'
         ));
     }
 

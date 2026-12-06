@@ -1116,6 +1116,7 @@ Route::middleware(['auth', 'active.employee'])->group(function () {
     // API endpoints for reports - Open to all authenticated users
     Route::middleware('auth')->prefix('api/report')->group(function () {
         Route::post('/preview', [ReportController::class, 'preview'])->name('api.report.preview');
+        Route::post('/sql-preview', [ReportController::class, 'previewSql'])->name('api.report.sql-preview');
         Route::post('/export', [ReportController::class, 'export'])->name('api.report.export');
         Route::get('/fields', [ReportController::class, 'getAvailableFields'])->name('api.report.fields');
 
