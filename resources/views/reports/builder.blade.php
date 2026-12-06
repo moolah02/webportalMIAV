@@ -430,10 +430,6 @@
                     <svg class="mv-i" aria-hidden="true"><use href="#i-chart"/></svg>Chart
                 </button>
 
-                <button @click="showGuidedModal=true" class="rb-btn rb-btn-outline">
-                    <svg class="mv-i" aria-hidden="true"><use href="#i-sliders"/></svg>Guided Report
-                </button>
-
                 @if($canRunSql)
                 <button @click="showSqlModal=true" class="rb-btn rb-btn-outline">
                     <svg class="mv-i" aria-hidden="true"><use href="#i-database"/></svg>SQL Query
@@ -562,6 +558,43 @@
 
         </div>
 
+        {{-- Filters on any field --}}
+        <div class="rb-strip" style="gap:8px; align-items:flex-start;">
+            <div class="rb-having-head">
+                <label>Filters</label>
+                <button type="button" class="rb-btn rb-btn-secondary rb-btn-sm" style="margin-left:auto;" @click="addFilter()">
+                    <svg class="mv-i" aria-hidden="true"><use href="#i-plus"/></svg> Add filter
+                </button>
+            </div>
+            <template x-for="(flt, idx) in filters" :key="idx">
+                <div class="rb-strip-group rb-having-row">
+                    <select class="rb-strip-select" x-model="flt.field" @change="onFilterFieldChange(flt)" style="min-width:200px;">
+                        <option value="">Choose a field…</option>
+                        <template x-for="(table, tn) in availableFields" :key="tn">
+                            <optgroup :label="table.label">
+                                <template x-for="f in table.fields.filter(x => !x.hidden)" :key="f.expression">
+                                    <option :value="f.expression" x-text="f.label"></option>
+                                </template>
+                            </optgroup>
+                        </template>
+                    </select>
+                    <select class="rb-strip-select" x-model="flt.op" :disabled="!flt.field" style="min-width:130px;">
+                        <template x-for="o in filterOps(flt.field)" :key="o[0]">
+                            <option :value="o[0]" x-text="o[1]"></option>
+                        </template>
+                    </select>
+                    <input x-show="filterNeedsValue(flt)" :type="filterInputType(flt.field)" class="rb-strip-input"
+                           x-model="flt.value" :disabled="!flt.field" placeholder="value" style="width:160px;"
+                           @keydown.enter="runReport()">
+                    <button type="button" class="rb-btn rb-btn-danger rb-btn-sm rb-btn-icon" title="Remove filter"
+                            @click="filters.splice(idx, 1)">&times;</button>
+                </div>
+            </template>
+            <div x-show="filters.length === 0" class="rb-strip-note">
+                Narrow the report by any field, for example Terminal Model is a particular model.
+            </div>
+        </div>
+
         {{-- ═══════════════════════════════════════════════
              HAVING FILTER STRIP (shown when aggregates used)
         ════════════════════════════════════════════════ --}}
@@ -616,6 +649,16 @@
                     </div>
                 </div>
                 <div class="rb-fields-body">
+                    <div x-show="!fieldSearch || 'number of records count total'.includes(fieldSearch.toLowerCase())">
+                        <div class="rb-cat-label">Counts</div>
+                        <button class="rb-chip rb-chip-mes"
+                                draggable="true"
+                                @dragstart="startDrag($event, countField)"
+                                @click="addField(countField)"
+                                title="Counts the rows in the report. Add it with a field such as Terminal Model to count per value."
+                                x-text="countField.label">
+                        </button>
+                    </div>
                     <template x-for="(table, tableName) in availableFields" :key="tableName">
                         <div x-show="tableVisible(table)">
                             <div class="rb-cat-label" x-text="table.label"></div>
@@ -624,8 +667,8 @@
                                         :class="field.category==='measures' ? 'rb-chip-mes' : 'rb-chip-dim'"
                                         draggable="true"
                                         @dragstart="startDrag($event, field)"
-                                        @dblclick="addField(field)"
-                                        :title="field.description || 'Double-click or drag to add to report'"
+                                        @click="addField(field)"
+                                        :title="field.description || 'Click or drag to add to report'"
                                         x-text="field.label">
                                 </button>
                             </template>
@@ -664,7 +707,7 @@
                             <div x-show="fields.length===0" class="rb-dz-empty">
                                 <div>
                                     <div class="rb-dz-empty-title">No columns selected yet</div>
-                                    <div class="rb-dz-empty-sub">Not sure where to start? Pick a preset — it fills in the columns for you. Or double-click any field on the left to add it manually.</div>
+                                    <div class="rb-dz-empty-sub">Not sure where to start? Pick a preset — it fills in the columns for you. Or click any field on the left to add it. To count things (for example terminals per model), add Number of records and the field to count by.</div>
                                 </div>
                                 <button type="button" @click="showTemplateModal=true" class="rb-btn rb-btn-primary rb-btn-sm">
                                     <svg class="mv-i" aria-hidden="true"><use href="#i-zap"/></svg> Choose a Preset
@@ -674,7 +717,7 @@
                             <template x-for="(field, i) in fields" :key="i">
                                 <div class="rb-pill" :class="field.category==='measures' ? 'rb-pill-mes' : 'rb-pill-dim'">
                                     <span x-text="field.label"></span>
-                                    <template x-if="field.category==='measures'">
+                                    <template x-if="field.expression !== '*' && field.category==='measures'">
                                         <select x-model="field.aggregate" class="rb-pill select">
                                             <option value="">Raw</option>
                                             <option value="COUNT">COUNT</option>
@@ -682,6 +725,12 @@
                                             <option value="AVG">AVG</option>
                                             <option value="MIN">MIN</option>
                                             <option value="MAX">MAX</option>
+                                        </select>
+                                    </template>
+                                    <template x-if="field.expression !== '*' && field.category!=='measures'">
+                                        <select x-model="field.aggregate" class="rb-pill select" title="Show each value, or count how many rows have it">
+                                            <option value="">Show</option>
+                                            <option value="COUNT">COUNT</option>
                                         </select>
                                     </template>
                                     <button class="rb-pill-x" @click="removeField(i)" title="Remove column">&times;</button>
@@ -881,91 +930,6 @@
         </div>
     </div>
 
-    {{-- Guided report --}}
-    <div x-show="showGuidedModal" x-transition class="rb-backdrop" @click.self="showGuidedModal=false">
-        <div class="rb-modal-lg" style="width:640px;max-height:85vh;">
-            <div class="rb-modal-head">
-                <h3>Guided Report</h3>
-                <button type="button" @click="showGuidedModal=false" class="rb-modal-close" aria-label="Close">&times;</button>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
-                <div>
-                    <label class="rb-label">Data source</label>
-                    <select class="rb-input" x-model="guidedForm.baseTable" @change="resetGuidedSelections()">
-                        <template x-for="(table,key) in availableFields" :key="key">
-                            <option :value="key" x-text="table.label"></option>
-                        </template>
-                    </select>
-                </div>
-                <div>
-                    <label class="rb-label">What to calculate</label>
-                    <select class="rb-input" x-model="guidedForm.measure">
-                        <option value="COUNT">Count rows</option>
-                        <option value="SUM">Sum a value</option>
-                        <option value="AVG">Average a value</option>
-                        <option value="MIN">Minimum value</option>
-                        <option value="MAX">Maximum value</option>
-                    </select>
-                </div>
-                <div x-show="guidedForm.measure !== 'COUNT'">
-                    <label class="rb-label">Value field</label>
-                    <select class="rb-input" x-model="guidedForm.measureExpression">
-                        <option value="">Choose a field</option>
-                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
-                            <option :value="field.expression" x-text="field.label"></option>
-                        </template>
-                    </select>
-                </div>
-                <div>
-                    <label class="rb-label">Group results by</label>
-                    <select class="rb-input" x-model="guidedForm.groupExpression">
-                        <option value="">No grouping</option>
-                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
-                            <option :value="field.expression" x-text="field.label"></option>
-                        </template>
-                    </select>
-                </div>
-                <div>
-                    <label class="rb-label">Filter field</label>
-                    <select class="rb-input" x-model="guidedForm.filterExpression">
-                        <option value="">No filter</option>
-                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
-                            <option :value="field.expression" x-text="field.label"></option>
-                        </template>
-                    </select>
-                </div>
-                <div>
-                    <label class="rb-label">Condition</label>
-                    <select class="rb-input" x-model="guidedForm.filterOperator" :disabled="!guidedForm.filterExpression">
-                        <option value="is_not_empty">Is not empty</option>
-                        <option value="is_empty">Is empty</option>
-                        <option value="=">Equals</option>
-                        <option value="!=">Does not equal</option>
-                        <option value="like">Contains</option>
-                    </select>
-                </div>
-                <div x-show="guidedForm.filterExpression && ['=','!=','like'].includes(guidedForm.filterOperator)">
-                    <label class="rb-label">Filter value</label>
-                    <input type="text" class="rb-input" x-model="guidedForm.filterValue" placeholder="Enter value">
-                </div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px;">
-                <div>
-                    <label class="rb-label">From date</label>
-                    <input type="date" class="rb-input" x-model="guidedForm.dateFrom">
-                </div>
-                <div>
-                    <label class="rb-label">To date</label>
-                    <input type="date" class="rb-input" x-model="guidedForm.dateTo">
-                </div>
-            </div>
-            <div class="rb-modal-foot">
-                <button @click="showGuidedModal=false" class="rb-btn rb-btn-outline">Cancel</button>
-                <button @click="applyGuidedReport()" class="rb-btn rb-btn-primary">Create &amp; Run Report</button>
-            </div>
-        </div>
-    </div>
-
     {{-- Advanced SQL query --}}
     @if($canRunSql)
     <div x-show="showSqlModal" x-transition class="rb-backdrop" @click.self="showSqlModal=false">
@@ -1028,26 +992,15 @@ document.addEventListener('alpine:init', () => {
     successMessage:     '',
     showSaveModal:      false,
     showTemplateModal:  false,
-    showGuidedModal:    false,
     showSqlModal:       false,
     showSourceConfirm:  false,
     pendingBaseTable:   '',
     availableTemplates: [],
 
     fields: [],
-    guidedWhere: [],
+    filters: [], // { field, op, value } rows that narrow the report by any field
+    countField: { label: 'Number of records', expression: '*', category: 'measures', aggregate: 'COUNT', type: 'numeric' },
     sqlQuery: '',
-    guidedForm: {
-      baseTable: 'technician_visits',
-      measure: 'COUNT',
-      measureExpression: '',
-      groupExpression: 'technician_visits.terminal_condition',
-      filterExpression: 'technician_visits.issues_found',
-      filterOperator: 'is_not_empty',
-      filterValue: '',
-      dateFrom: '',
-      dateTo: '',
-    },
     reportTitle: '', // preset/template name, printed on the PDF
 
     config: {
@@ -1102,12 +1055,19 @@ document.addEventListener('alpine:init', () => {
             category:   item.aggregate ? 'measures' : 'dimensions',
             aggregate:  item.aggregate || '',
           }));
+          const regionCol = this.regionColumn(), clientCol = this.clientColumn();
+          const knownOps  = ['=', '!=', '<', '>', '<=', '>=', 'like', 'not like', 'is_empty', 'is_not_empty'];
           (p.where || []).forEach(w => {
             if (w.column === 'pos_terminals.source') this.config.terminalSource = w.value || '';
-            if (w.operator === 'between_dates') {
+            else if (w.operator === 'between_dates') {
               this.config.dateColumn = w.column;
               this.config.dateFrom   = w.value?.from || '';
               this.config.dateTo     = w.value?.to   || '';
+            }
+            else if (w.operator === '=' && w.column === regionCol) this.config.regionId = w.value || '';
+            else if (w.operator === '=' && w.column === clientCol) this.config.clientId = w.value || '';
+            else if (knownOps.includes(w.operator)) {
+              this.filters.push({ field: w.column, op: w.operator, value: String(w.value ?? '').replace(/ 23:59:59$/, '') });
             }
           });
           this.successMessage = 'Report loaded from history \u2014 click Run Report to execute.';
@@ -1133,7 +1093,7 @@ document.addEventListener('alpine:init', () => {
       }, 10 * 60 * 1000);
 
       // Nothing a person spent time arranging should be lost to a refresh.
-      ['fields', 'config', 'having', 'reportTitle'].forEach(
+      ['fields', 'config', 'having', 'filters', 'reportTitle'].forEach(
         prop => this.$watch(prop, () => this.saveDraft())
       );
     },
@@ -1150,6 +1110,7 @@ document.addEventListener('alpine:init', () => {
           fields: this.fields,
           config: this.config,
           having: this.having,
+          filters: this.filters,
           reportTitle: this.reportTitle,
         }));
       } catch(e) { /* private browsing, or storage full - not worth an alert */ }
@@ -1168,6 +1129,7 @@ document.addEventListener('alpine:init', () => {
       this.fields = d.fields;
       if (d.config) this.config = { ...this.config, ...d.config };
       if (Array.isArray(d.having)) this.having = d.having;
+      if (Array.isArray(d.filters)) this.filters = d.filters;
       this.reportTitle = d.reportTitle || '';
       this.successMessage = 'Picked up where you left off \u2014 click Run Report.';
     },
@@ -1193,7 +1155,7 @@ document.addEventListener('alpine:init', () => {
         this.errorMessage = `"${field.label}" is already in the report.`;
         return;
       }
-      this.fields.push({ ...field, aggregate:'' });
+      this.fields.push({ ...field, aggregate: field.aggregate || '' });
       this.errorMessage = '';
     },
 
@@ -1231,7 +1193,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     clearAll() {
-      this.fields = []; this.guidedWhere = []; this.reportData = null; this.reportColumns = []; this.reportTitle = '';
+      this.fields = []; this.filters = []; this.having = []; this.reportData = null; this.reportColumns = []; this.reportTitle = '';
       this.errorMessage = ''; this.successMessage = '';
       this.clearDraft();
       this.destroyChart();
@@ -1569,6 +1531,12 @@ document.addEventListener('alpine:init', () => {
       if (this.config.dateColumn && (this.config.dateFrom || this.config.dateTo)) {
         out.push({ key: 'date', text: this.dateColumnLabel(this.config.dateColumn) + ': ' + fmt(this.config.dateFrom) + ' to ' + fmt(this.config.dateTo) });
       }
+      this.filters.forEach((f, i) => {
+        if (!f.field || !f.op) return;
+        if (this.filterNeedsValue(f) && (f.value === '' || f.value == null)) return;
+        const opText = (this.filterOps(f.field).find(o => o[0] === f.op) || [f.op, f.op])[1];
+        out.push({ key: 'filter:' + i, text: (this.fieldMeta(f.field)?.label || f.field) + ' ' + opText + (this.filterNeedsValue(f) ? ' ' + f.value : '') });
+      });
       this.having.filter(h => h.fn && h.column && h.operator && h.value !== '').forEach((h, i) => {
         out.push({ key: 'having:' + i, text: h.fn + '(' + h.column + ') ' + h.operator + ' ' + h.value });
       });
@@ -1580,83 +1548,51 @@ document.addEventListener('alpine:init', () => {
       else if (key === 'source') this.config.terminalSource = '';
       else if (key === 'visitState') this.config.visitState = '';
       else if (key === 'date') { this.config.dateFrom = ''; this.config.dateTo = ''; }
+      else if (key.startsWith('filter:')) this.filters.splice(parseInt(key.slice(7), 10), 1);
       else if (key.startsWith('having:')) this.having = [];
       this.runReport();
     },
     clearAllFilters() {
       Object.assign(this.config, { regionId: '', clientId: '', terminalSource: '', visitState: '', dateFrom: '', dateTo: '' });
       this.having = [];
+      this.filters = [];
       this.runReport();
     },
 
-    guidedFields(table) {
-      return (this.availableFields[table]?.fields || []);
+    // ── Filters on any field ─────────────────────────────────────────
+    fieldMeta(expr) {
+      const [tn] = (expr || '').split('.');
+      return this.availableFields[tn]?.fields.find(f => f.expression === expr) || null;
     },
-    resetGuidedSelections() {
-      this.guidedForm.measureExpression = '';
-      this.guidedForm.groupExpression = '';
-      this.guidedForm.filterExpression = '';
-      this.guidedForm.filterOperator = 'is_not_empty';
-      this.guidedForm.filterValue = '';
+    fieldType(expr) { return this.fieldMeta(expr)?.type || 'text'; },
+    filterOps(expr) {
+      const type = this.fieldType(expr);
+      if (type === 'numeric') return [['=', 'is'], ['!=', 'is not'], ['>', 'greater than'], ['>=', 'at least'], ['<', 'less than'], ['<=', 'at most']];
+      if (type === 'date')    return [['>=', 'on or after'], ['<=', 'on or before'], ['is_not_empty', 'has a date'], ['is_empty', 'has no date']];
+      return [['=', 'is'], ['!=', 'is not'], ['like', 'contains'], ['not like', 'does not contain'], ['is_not_empty', 'is not empty'], ['is_empty', 'is empty']];
     },
-    applyGuidedReport() {
-      if (this.guidedForm.measure !== 'COUNT' && !this.guidedForm.measureExpression) {
-        this.errorMessage = 'Choose a value field for the selected calculation.';
-        return;
-      }
-
-      const table = this.guidedForm.baseTable;
-      if (!this.availableFields[table]) {
-        this.errorMessage = 'Choose a valid data source.';
-        return;
-      }
-
-      this.config.baseTable = table;
-      this.config.regionId = '';
-      this.config.clientId = '';
-      this.config.terminalSource = '';
-      this.config.visitState = '';
-      this.fields = [];
-
-      if (this.guidedForm.groupExpression) {
-        const groupField = this.guidedFields(table).find(f => f.expression === this.guidedForm.groupExpression);
-        if (groupField) this.fields.push({ ...groupField, aggregate: '' });
-      }
-
-      if (this.guidedForm.measure === 'COUNT') {
-        this.fields.unshift({ label: 'Record Count', expression: '*', category: 'measures', aggregate: 'COUNT' });
-      } else {
-        const measureField = this.guidedFields(table).find(f => f.expression === this.guidedForm.measureExpression);
-        if (measureField) {
-          this.fields.unshift({ ...measureField, aggregate: this.guidedForm.measure });
-        }
-      }
-
-      this.guidedWhere = [];
-      if (this.guidedForm.filterExpression && this.guidedForm.filterOperator) {
-        const value = ['=', '!=', 'like'].includes(this.guidedForm.filterOperator)
-          ? this.guidedForm.filterValue
-          : null;
-        if (value === null || value !== '') {
-          this.guidedWhere.push({
-            column: this.guidedForm.filterExpression,
-            operator: this.guidedForm.filterOperator,
-            value,
-          });
-        }
-      }
-
-      const dateCandidates = this.guidedFields(table).filter(f => f.type === 'date');
-      this.guidedForm.dateColumn = dateCandidates[0]?.expression || '';
-      this.config.dateColumn = this.guidedForm.dateColumn;
-      this.config.dateFrom = this.guidedForm.dateFrom;
-      this.config.dateTo = this.guidedForm.dateTo;
-      this.config.limit = 100;
-      this.having = [];
-      this.reportTitle = 'Guided report';
-      this.showGuidedModal = false;
-      this.successMessage = 'Guided report created — click Run Report.';
-      this.runReport();
+    filterInputType(expr) {
+      const type = this.fieldType(expr);
+      return type === 'date' ? 'date' : (type === 'numeric' ? 'number' : 'text');
+    },
+    filterNeedsValue(f) { return !['is_empty', 'is_not_empty'].includes(f.op); },
+    addFilter() { this.filters.push({ field: '', op: '=', value: '' }); },
+    onFilterFieldChange(f) {
+      f.op = this.filterOps(f.field)[0][0];
+      f.value = '';
+    },
+    filterWhere() {
+      const out = [];
+      this.filters.forEach(f => {
+        if (!f.field || !f.op) return;
+        const needsValue = this.filterNeedsValue(f);
+        if (needsValue && (f.value === '' || f.value == null)) return;
+        let value = needsValue ? f.value : null;
+        // A date picker gives a day, so "on or before" has to include that whole day.
+        if (needsValue && f.op === '<=' && this.fieldType(f.field) === 'date') value += ' 23:59:59';
+        out.push({ column: f.field, operator: f.op, value });
+      });
+      return out;
     },
 
     buildPayload() {
@@ -1664,13 +1600,13 @@ document.addEventListener('alpine:init', () => {
       const select = [], group_by = [];
       this.fields.forEach(f => {
         if (f.aggregate && f.aggregate !== '') {
-          select.push({ expr:f.expression, as:f.aggregate+'('+f.label+')', aggregate:f.aggregate });
+          select.push({ expr:f.expression, as:f.expression === '*' ? f.label : f.aggregate+'('+f.label+')', aggregate:f.aggregate });
         } else {
           select.push({ expr:f.expression, as:f.label });
           if (withAgg) group_by.push(f.expression);
         }
       });
-      const where = [...this.guidedWhere];
+      const where = this.filterWhere();
       // Only filters that fit the data source are sent (see regionMode / clientColumn / terminalSourceApplies).
       if (this.config.regionId && this.regionColumn()) {
         where.push({ column: this.regionColumn(), operator: '=', value: this.config.regionId });
@@ -1862,6 +1798,7 @@ document.addEventListener('alpine:init', () => {
       this.fields = preset.fields.map(f => ({ ...f, aggregate: '' }));
       this.config = { baseTable: preset.baseTable, regionId: '', clientId: '', terminalSource: preset.terminalSource || '', dateColumn: preset.dateColumn || '', dateFrom: '', dateTo: '', limit: 100, sort: preset.sort || 'activity' };
       this.reportTitle = preset.name;
+      this.filters = []; this.having = [];
       this.reportData = null; this.reportColumns = [];
       this.showTemplateModal = false;
       this.runReport();
@@ -2075,6 +2012,7 @@ document.addEventListener('alpine:init', () => {
         this.fields = Array.isArray(p.fields) ? p.fields : [];
         this.config = { baseTable:p.baseTable||'pos_terminals', regionId:p.regionId||'', clientId:p.clientId||'', terminalSource:p.terminalSource||'', visitState:p.visitState||'', dateColumn:p.dateColumn||'', dateFrom:p.dateFrom||'', dateTo:p.dateTo||'', limit:p.limit||100, sort:p.sort||'activity' };
         this.having = Array.isArray(p.having) ? p.having : [];
+        this.filters = Array.isArray(p.filters) ? p.filters : [];
         this.reportTitle = tpl.name || '';
         this.reportData = null; this.reportColumns = [];
         this.runReport();
@@ -2084,7 +2022,7 @@ document.addEventListener('alpine:init', () => {
     async saveTemplate() {
       if (!this.saveForm.name) { this.errorMessage='Enter a template name.'; return; }
       try {
-        const res = await this.postJson('/api/report/templates', { name:this.saveForm.name, description:this.saveForm.description, is_global:this.saveForm.isGlobal, payload:{fields:this.fields,baseTable:this.config.baseTable,regionId:this.config.regionId,clientId:this.config.clientId,terminalSource:this.config.terminalSource,visitState:this.config.visitState,dateColumn:this.config.dateColumn,dateFrom:this.config.dateFrom,dateTo:this.config.dateTo,limit:this.config.limit,sort:this.config.sort} });
+        const res = await this.postJson('/api/report/templates', { name:this.saveForm.name, description:this.saveForm.description, is_global:this.saveForm.isGlobal, payload:{fields:this.fields,baseTable:this.config.baseTable,regionId:this.config.regionId,clientId:this.config.clientId,terminalSource:this.config.terminalSource,visitState:this.config.visitState,dateColumn:this.config.dateColumn,dateFrom:this.config.dateFrom,dateTo:this.config.dateTo,limit:this.config.limit,sort:this.config.sort,having:this.having,filters:this.filters} });
         if (!res.ok) { this.errorMessage = await this.failureText(res); return; }
         const text = await res.text();
         if (text.trim().startsWith('<!')) { this.errorMessage='Session expired.'; return; }

@@ -614,6 +614,11 @@ class ReportQueryBuilder
 
     private function validateSelectField(array $field): void
     {
+        // A bare '*' would select every column of the table, including ones kept off the allow-list.
+        if ($field['expr'] === '*' && strtoupper((string) ($field['aggregate'] ?? '')) !== 'COUNT') {
+            throw new InvalidArgumentException('"*" can only be used with COUNT.');
+        }
+
         if (isset($field['aggregate'])) {
             if (!in_array(strtoupper($field['aggregate']), self::AGGREGATE_FUNCTIONS)) {
                 throw new InvalidArgumentException('Invalid aggregate function: ' . $field['aggregate']);
