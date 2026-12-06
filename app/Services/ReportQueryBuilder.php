@@ -804,7 +804,11 @@ class ReportQueryBuilder
                 'id'                => 'Visit Record ID',
                 'visit_id'          => 'Visit (link)',
                 'technician_id'     => 'Technician (link)',
-                'pos_terminal_id'   => 'Terminal (link)',
+                // This is the pos_terminals row number, not the device's code.
+                // Picked for a report it prints "67095" where the reader expects
+                // "TGK80002", so the label has to say so - the code itself is
+                // POS Terminals -> Terminal Code.
+                'pos_terminal_id'   => 'Terminal (internal id - use Terminal Code)',
                 'job_assignment_id' => 'Assignment (link)',
                 'serial_snapshot'      => 'Serial No. (at visit)',
                 'device_type_snapshot' => 'Model (at visit)',
@@ -820,14 +824,16 @@ class ReportQueryBuilder
             ],
             'visit_terminals' => [
                 'id'          => 'Visit Terminal Record ID',
-                'terminal_id' => 'Terminal (link)',
+                // Despite the name this column holds pos_terminals.id, a row
+                // number - the device's own code is POS Terminals -> Terminal Code.
+                'terminal_id' => 'Terminal (internal id - use Terminal Code)',
                 'visit_id'    => 'Visit (link)',
                 'status'      => 'Status on Visit (Working / Not Working / Not Found / Denied Access)',
                 'state'       => 'Device State (Active / Inactive)',
                 'condition'   => 'Condition (Good / Fair / Bad)',
             ],
             'tickets' => [
-                'pos_terminal_id' => 'Terminal (link)',
+                'pos_terminal_id' => 'Terminal (internal id - use Terminal Code)',
                 'client_id'       => 'Client (link)',
                 'visit_id'        => 'Visit (link)',
                 'technician_id'   => 'Technician (link)',

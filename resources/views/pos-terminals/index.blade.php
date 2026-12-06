@@ -308,9 +308,19 @@
                             @endif
                         </td>
                         <td>
-                            <div class="cell-primary">{{ $terminal->region ?: '—' }}</div>
-                            @if($terminal->city)
-                            <div class="cell-sub">{{ $terminal->city }}</div>
+                            @php
+                                // A discovery is filed from the tablet, which asks
+                                // for the street address but not the province or
+                                // the town - so region and city are nearly always
+                                // empty on these rows and this cell read "—" while
+                                // the address the technician typed sat in the
+                                // record unseen.
+                                $place   = $terminal->region ?: ($terminal->area ?: $terminal->city);
+                                $address = trim((string) $terminal->physical_address);
+                            @endphp
+                            <div class="cell-primary">{{ $place ?: ($address !== '' ? $address : '—') }}</div>
+                            @if($place && $address !== '')
+                            <div class="cell-sub">{{ $address }}</div>
                             @endif
                         </td>
                         <td>
@@ -325,19 +335,11 @@
                             @endif
                         </td>
                         <td>
-                            @php
-                                $statusClass = match($terminal->status) {
-                                    'active'      => 'badge-green',
-                                    'offline'     => 'badge-gray',
-                                    'maintenance' => 'badge-yellow',
-                                    'faulty'      => 'badge-red',
-                                    // A device the office has only ever had on
-                                    // paper makes no claim either way.
-                                    'unseen'      => 'badge-gray',
-                                    default       => 'badge-gray',
-                                };
-                            @endphp
-                            <span class="status-badge {{ $statusClass }}">{{ $terminal->statusLabel() }}</span>
+                            {{-- Colour and label both come from the model, off the
+                                 EFFECTIVE status, so this list agrees with the
+                                 dashboards instead of reading `status`, which
+                                 nothing writes and which sits at 'unseen'. --}}
+                            <span class="status-badge {{ $terminal->statusBadgeClass() }}">{{ $terminal->statusLabel() }}</span>
                             {{-- A collected device is not at a site, so the row must
                                  not read as though it still is. --}}
                             @if(($terminal->lifecycle_status ?? 'deployed') !== 'deployed')
@@ -421,6 +423,12 @@
                      is the work queue. --}}
                 <option value="unseen"       {{ request('status') == 'unseen'       ? 'selected' : '' }}>Not yet visited</option>
                 <option value="active"       {{ request('status') == 'active'       ? 'selected' : '' }}>Working</option>
+                {{-- What a visit found. "Not found" is the commonest outcome in
+                     the field and is deliberately separate from "Not yet
+                     visited": somebody went and the device was not there. --}}
+                <option value="inactive"     {{ request('status') == 'inactive'     ? 'selected' : '' }}>Not working</option>
+                <option value="not_found"    {{ request('status') == 'not_found'    ? 'selected' : '' }}>Not found</option>
+                <option value="no_access"    {{ request('status') == 'no_access'    ? 'selected' : '' }}>No access</option>
                 <option value="offline"      {{ request('status') == 'offline'      ? 'selected' : '' }}>Offline</option>
                 <option value="faulty"       {{ request('status') == 'faulty'       ? 'selected' : '' }}>Faulty</option>
                 <option value="maintenance"  {{ request('status') == 'maintenance'  ? 'selected' : '' }}>Maintenance</option>
@@ -519,19 +527,11 @@
                             @endif
                         </td>
                         <td>
-                            @php
-                                $statusClass = match($terminal->status) {
-                                    'active'      => 'badge-green',
-                                    'offline'     => 'badge-gray',
-                                    'maintenance' => 'badge-yellow',
-                                    'faulty'      => 'badge-red',
-                                    // A device the office has only ever had on
-                                    // paper makes no claim either way.
-                                    'unseen'      => 'badge-gray',
-                                    default       => 'badge-gray',
-                                };
-                            @endphp
-                            <span class="status-badge {{ $statusClass }}">{{ $terminal->statusLabel() }}</span>
+                            {{-- Colour and label both come from the model, off the
+                                 EFFECTIVE status, so this list agrees with the
+                                 dashboards instead of reading `status`, which
+                                 nothing writes and which sits at 'unseen'. --}}
+                            <span class="status-badge {{ $terminal->statusBadgeClass() }}">{{ $terminal->statusLabel() }}</span>
                             {{-- A collected device is not at a site, so the row must
                                  not read as though it still is. --}}
                             @if(($terminal->lifecycle_status ?? 'deployed') !== 'deployed')

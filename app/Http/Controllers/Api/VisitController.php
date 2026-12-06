@@ -112,13 +112,23 @@ class VisitController extends Controller
     }
 
     /**
-     * Adds the client each visit was for.
+     * Adds the client each visit was for, and the terminal's real code.
      *
      * The visit list on the tablet shows a client per row and this payload
      * never carried one, so every single row read "Unknown Client". A visit
      * has no client of its own - it reaches one through the terminal it was
      * about - so it is resolved here in one query rather than letting the
      * tablet guess.
+     *
+     * The same query answers a second question the payload could not. Both
+     * `visit_terminals.terminal_id` and the `terminal` JSON blob hold the
+     * pos_terminals PRIMARY KEY - a row number like 67095 - and NOT the code
+     * the technician, the merchant and the client all know the device by,
+     * which is TGK80002 and lives only in pos_terminals.terminal_id. Anything
+     * displaying a visit without this lookup can only print the row number,
+     * which is what the tablet was doing ("Terminal #67095"). The code is
+     * added as `terminal_code`, alongside the id and never in place of it:
+     * the id is still what the app uses to open the terminal.
      */
     private function withClientNames($visits)
     {
@@ -127,22 +137,44 @@ class VisitController extends Controller
             ->filter()
             ->unique();
 
-        $clientByTerminal = $terminalIds->isEmpty()
+        $byId = $terminalIds->isEmpty()
             ? collect()
             : DB::table('pos_terminals')
                 ->leftJoin('clients', 'clients.id', '=', 'pos_terminals.client_id')
                 ->whereIn('pos_terminals.id', $terminalIds)
-                ->pluck('clients.company_name', 'pos_terminals.id');
+                ->get([
+                    'pos_terminals.id',
+                    'pos_terminals.terminal_id as code',
+                    'pos_terminals.merchant_name',
+                    'clients.company_name',
+                ])
+                ->keyBy('id');
 
-        return $visits->map(function ($visit) use ($clientByTerminal) {
-            $name = $visit->visitTerminals
-                ->map(fn ($vt) => $clientByTerminal[$vt->terminal_id] ?? null)
-                ->filter()
-                ->first();
-
+        return $visits->map(function ($visit) use ($byId) {
             $row = $visit->toArray();
-            $row['client']      = $name ? ['name' => $name] : null;
-            $row['client_name'] = $name;
+
+            $name = null;
+            $code = null;
+
+            foreach (($row['visit_terminals'] ?? []) as $i => $vt) {
+                $t = $byId[(int) ($vt['terminal_id'] ?? 0)] ?? null;
+
+                $row['visit_terminals'][$i]['terminal_code'] = $t->code ?? null;
+                $row['visit_terminals'][$i]['merchant_name'] = $t->merchant_name ?? null;
+
+                $name ??= $t->company_name ?? null;
+                $code ??= $t->code ?? null;
+            }
+
+            // The blob the tablet sent at filing time carries the row number
+            // too, and the visit detail screen reads it.
+            if (is_array($row['terminal'] ?? null)) {
+                $row['terminal']['terminal_code'] = $code;
+            }
+
+            $row['terminal_code'] = $code;
+            $row['client']        = $name ? ['name' => $name] : null;
+            $row['client_name']   = $name;
 
             return $row;
         });
@@ -381,6 +413,10 @@ class VisitController extends Controller
             // Mirror to technician_visits so the report builder has data
             app(\App\Services\TechnicianVisitMirror::class)->sync($visit);
 
+            // Put the reading on the device, so the office sees what the
+            // technician found instead of "Not yet visited" forever.
+            app(\App\Services\TerminalStatusFromVisit::class)->apply($visit);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Visit recorded successfully.',
@@ -536,6 +572,9 @@ class VisitController extends Controller
 
             // Rebuild the report copy from the saved visit (also repairs a missing one).
             app(\App\Services\TechnicianVisitMirror::class)->sync($visit->fresh());
+
+            // An edit changes what was found, so the device has to follow.
+            app(\App\Services\TerminalStatusFromVisit::class)->apply($visit->fresh());
 
             $visit->load('visitTerminals');
 

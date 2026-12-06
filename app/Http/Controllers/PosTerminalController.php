@@ -150,7 +150,11 @@ public function getFilteredStats(Request $request)
     }
 
     if ($request->filled('status')) {
-        $query->where('pos_terminals.status', $request->status);
+        // Filter on the EFFECTIVE status, which is what the rows now display.
+        // Filtering on `status` alone returned every device for "Not yet
+        // visited" and nothing for any other choice, because nothing writes
+        // that column.
+        $query->effectiveStatus($request->status);
     }
 
     if ($request->filled('region')) {
@@ -681,10 +685,17 @@ public function storeColumnMapping(Request $request)
         }
 
         if ($request->filled('status')) {
-            $validStatuses = ['active', 'offline', 'faulty', 'maintenance'];
-            $status = $request->status;
-            if (in_array($status, $validStatuses)) {
-                $query->where('pos_terminals.status', $status);
+            // Filter on the EFFECTIVE status, which is what the rows display.
+            //
+            // This used to test `pos_terminals.status` against a list of four
+            // words, and so never filtered anything: three of the four are
+            // values that column has never held, and any choice outside the
+            // list - "Not yet visited" among them - was dropped without a
+            // word, leaving the page showing every device as though no filter
+            // had been applied.
+            $allowed = array_keys(PosTerminal::STATUS_LABELS);
+            if (in_array($request->status, $allowed, true)) {
+                $query->effectiveStatus($request->status);
             }
         }
 
