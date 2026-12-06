@@ -78,6 +78,14 @@ class DashboardController extends Controller
         'completed_this_week' => $this->terminalsDoneBy(
             $user->id, now()->startOfWeek(), now()->endOfWeek()
         ),
+        // The visits themselves, as opposed to the distinct terminals counted
+        // above. The two differ whenever a technician goes back to the same
+        // device twice in a week, and the tablet shows both figures under
+        // different words - so each is counted here rather than one being
+        // shown under the other's label.
+        'visits_this_week' => Visit::where('employee_id', $user->id)
+            ->whereBetween('completed_at', [now()->startOfWeek(), now()->endOfWeek()])
+            ->count(),
     ];
 
     // Upcoming assignments
