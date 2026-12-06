@@ -90,7 +90,7 @@ class ReportQueryBuilder
 
     private const AGGREGATE_FUNCTIONS = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX'];
 
-    private const ALLOWED_OPERATORS = ['=', '!=', '<', '>', '<=', '>=', 'like', 'not like', 'between_dates', 'in'];
+    private const ALLOWED_OPERATORS = ['=', '!=', '<', '>', '<=', '>=', 'like', 'not like', 'between_dates', 'in', 'is_not_empty', 'is_empty'];
 
     public function buildQuery(array $config): array
     {
@@ -463,6 +463,22 @@ class ReportQueryBuilder
                     }
                     break;
 
+                case 'is_not_empty':
+                    $query->whereNotNull($column);
+                    $query->where($column, '!=', '');
+                    $query->where($column, '!=', '[]');
+                    $query->where($column, '!=', 'null');
+                    break;
+
+                case 'is_empty':
+                    $query->where(function ($emptyQuery) use ($column) {
+                        $emptyQuery->whereNull($column)
+                            ->orWhere($column, '')
+                            ->orWhere($column, '[]')
+                            ->orWhere($column, 'null');
+                    });
+                    break;
+
                 case 'like':
                 case 'not like':
                     if ($value !== null && $value !== '') {
@@ -662,8 +678,9 @@ class ReportQueryBuilder
 
     private function buildSelectField(array $field): string
     {
-        // Backtick-quote table.column so reserved words (condition, status, etc.) never break
-        $quotedExpr = $this->quoteExpression($field['expr']);
+        // Backtick-quote table.column so reserved words (condition, status, etc.) never break.
+        // COUNT(*) is a special, allowlisted case and must not become COUNT(`*`).
+        $quotedExpr = $field['expr'] === '*' ? '*' : $this->quoteExpression($field['expr']);
 
         if (!empty($field['aggregate'])) {
             $expr = strtoupper($field['aggregate']) . '(' . $quotedExpr . ')';

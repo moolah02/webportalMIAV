@@ -430,6 +430,10 @@
                     <svg class="mv-i" aria-hidden="true"><use href="#i-chart"/></svg>Chart
                 </button>
 
+                <button @click="showGuidedModal=true" class="rb-btn rb-btn-outline">
+                    <svg class="mv-i" aria-hidden="true"><use href="#i-sliders"/></svg>Guided Report
+                </button>
+
                 <button @click="openTemplateModal()" class="rb-btn rb-btn-outline">
                     <svg class="mv-i" aria-hidden="true"><use href="#i-layers"/></svg>Templates
                 </button>
@@ -871,6 +875,91 @@
         </div>
     </div>
 
+    {{-- Guided report --}}
+    <div x-show="showGuidedModal" x-transition class="rb-backdrop" @click.self="showGuidedModal=false">
+        <div class="rb-modal-lg" style="width:640px;max-height:85vh;">
+            <div class="rb-modal-head">
+                <h3>Guided Report</h3>
+                <button type="button" @click="showGuidedModal=false" class="rb-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
+                <div>
+                    <label class="rb-label">Data source</label>
+                    <select class="rb-input" x-model="guidedForm.baseTable" @change="resetGuidedSelections()">
+                        <template x-for="(table,key) in availableFields" :key="key">
+                            <option :value="key" x-text="table.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div>
+                    <label class="rb-label">What to calculate</label>
+                    <select class="rb-input" x-model="guidedForm.measure">
+                        <option value="COUNT">Count rows</option>
+                        <option value="SUM">Sum a value</option>
+                        <option value="AVG">Average a value</option>
+                        <option value="MIN">Minimum value</option>
+                        <option value="MAX">Maximum value</option>
+                    </select>
+                </div>
+                <div x-show="guidedForm.measure !== 'COUNT'">
+                    <label class="rb-label">Value field</label>
+                    <select class="rb-input" x-model="guidedForm.measureExpression">
+                        <option value="">Choose a field</option>
+                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
+                            <option :value="field.expression" x-text="field.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div>
+                    <label class="rb-label">Group results by</label>
+                    <select class="rb-input" x-model="guidedForm.groupExpression">
+                        <option value="">No grouping</option>
+                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
+                            <option :value="field.expression" x-text="field.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div>
+                    <label class="rb-label">Filter field</label>
+                    <select class="rb-input" x-model="guidedForm.filterExpression">
+                        <option value="">No filter</option>
+                        <template x-for="field in guidedFields(guidedForm.baseTable)" :key="field.expression">
+                            <option :value="field.expression" x-text="field.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div>
+                    <label class="rb-label">Condition</label>
+                    <select class="rb-input" x-model="guidedForm.filterOperator" :disabled="!guidedForm.filterExpression">
+                        <option value="is_not_empty">Is not empty</option>
+                        <option value="is_empty">Is empty</option>
+                        <option value="=">Equals</option>
+                        <option value="!=">Does not equal</option>
+                        <option value="like">Contains</option>
+                    </select>
+                </div>
+                <div x-show="guidedForm.filterExpression && ['=','!=','like'].includes(guidedForm.filterOperator)">
+                    <label class="rb-label">Filter value</label>
+                    <input type="text" class="rb-input" x-model="guidedForm.filterValue" placeholder="Enter value">
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px;">
+                <div>
+                    <label class="rb-label">From date</label>
+                    <input type="date" class="rb-input" x-model="guidedForm.dateFrom">
+                </div>
+                <div>
+                    <label class="rb-label">To date</label>
+                    <input type="date" class="rb-input" x-model="guidedForm.dateTo">
+                </div>
+            </div>
+            <div class="rb-modal-foot">
+                <button @click="showGuidedModal=false" class="rb-btn rb-btn-outline">Cancel</button>
+                <button @click="applyGuidedReport()" class="rb-btn rb-btn-primary">Create &amp; Run Report</button>
+            </div>
+        </div>
+    </div>
+
     {{-- Data source confirm --}}
     <div x-show="showSourceConfirm" x-transition class="rb-backdrop">
         <div class="rb-modal rb-confirm">
@@ -908,11 +997,24 @@ document.addEventListener('alpine:init', () => {
     successMessage:     '',
     showSaveModal:      false,
     showTemplateModal:  false,
+    showGuidedModal:    false,
     showSourceConfirm:  false,
     pendingBaseTable:   '',
     availableTemplates: [],
 
     fields: [],
+    guidedWhere: [],
+    guidedForm: {
+      baseTable: 'technician_visits',
+      measure: 'COUNT',
+      measureExpression: '',
+      groupExpression: 'technician_visits.terminal_condition',
+      filterExpression: 'technician_visits.issues_found',
+      filterOperator: 'is_not_empty',
+      filterValue: '',
+      dateFrom: '',
+      dateTo: '',
+    },
     reportTitle: '', // preset/template name, printed on the PDF
 
     config: {
@@ -1096,7 +1198,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     clearAll() {
-      this.fields = []; this.reportData = null; this.reportColumns = []; this.reportTitle = '';
+      this.fields = []; this.guidedWhere = []; this.reportData = null; this.reportColumns = []; this.reportTitle = '';
       this.errorMessage = ''; this.successMessage = '';
       this.clearDraft();
       this.destroyChart();
@@ -1454,6 +1556,76 @@ document.addEventListener('alpine:init', () => {
       this.runReport();
     },
 
+    guidedFields(table) {
+      return (this.availableFields[table]?.fields || []);
+    },
+    resetGuidedSelections() {
+      this.guidedForm.measureExpression = '';
+      this.guidedForm.groupExpression = '';
+      this.guidedForm.filterExpression = '';
+      this.guidedForm.filterOperator = 'is_not_empty';
+      this.guidedForm.filterValue = '';
+    },
+    applyGuidedReport() {
+      if (this.guidedForm.measure !== 'COUNT' && !this.guidedForm.measureExpression) {
+        this.errorMessage = 'Choose a value field for the selected calculation.';
+        return;
+      }
+
+      const table = this.guidedForm.baseTable;
+      if (!this.availableFields[table]) {
+        this.errorMessage = 'Choose a valid data source.';
+        return;
+      }
+
+      this.config.baseTable = table;
+      this.config.regionId = '';
+      this.config.clientId = '';
+      this.config.terminalSource = '';
+      this.config.visitState = '';
+      this.fields = [];
+
+      if (this.guidedForm.groupExpression) {
+        const groupField = this.guidedFields(table).find(f => f.expression === this.guidedForm.groupExpression);
+        if (groupField) this.fields.push({ ...groupField, aggregate: '' });
+      }
+
+      if (this.guidedForm.measure === 'COUNT') {
+        this.fields.unshift({ label: 'Record Count', expression: '*', category: 'measures', aggregate: 'COUNT' });
+      } else {
+        const measureField = this.guidedFields(table).find(f => f.expression === this.guidedForm.measureExpression);
+        if (measureField) {
+          this.fields.unshift({ ...measureField, aggregate: this.guidedForm.measure });
+        }
+      }
+
+      this.guidedWhere = [];
+      if (this.guidedForm.filterExpression && this.guidedForm.filterOperator) {
+        const value = ['=', '!=', 'like'].includes(this.guidedForm.filterOperator)
+          ? this.guidedForm.filterValue
+          : null;
+        if (value === null || value !== '') {
+          this.guidedWhere.push({
+            column: this.guidedForm.filterExpression,
+            operator: this.guidedForm.filterOperator,
+            value,
+          });
+        }
+      }
+
+      const dateCandidates = this.guidedFields(table).filter(f => f.type === 'date');
+      this.guidedForm.dateColumn = dateCandidates[0]?.expression || '';
+      this.config.dateColumn = this.guidedForm.dateColumn;
+      this.config.dateFrom = this.guidedForm.dateFrom;
+      this.config.dateTo = this.guidedForm.dateTo;
+      this.config.limit = 100;
+      this.having = [];
+      this.reportTitle = 'Guided report';
+      this.showGuidedModal = false;
+      this.successMessage = 'Guided report created — click Run Report.';
+      this.runReport();
+    },
+
     buildPayload() {
       const withAgg = this.hasAggregates();
       const select = [], group_by = [];
@@ -1465,7 +1637,7 @@ document.addEventListener('alpine:init', () => {
           if (withAgg) group_by.push(f.expression);
         }
       });
-      const where = [];
+      const where = [...this.guidedWhere];
       // Only filters that fit the data source are sent (see regionMode / clientColumn / terminalSourceApplies).
       if (this.config.regionId && this.regionColumn()) {
         where.push({ column: this.regionColumn(), operator: '=', value: this.config.regionId });
