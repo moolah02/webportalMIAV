@@ -10,6 +10,7 @@ use App\Models\Category;
 use App\Models\JobAssignment;
 use App\Models\VisitTerminal;
 use App\Support\TerminalLocation;
+use App\Support\MediaUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Facade;
@@ -529,18 +530,30 @@ public function storeColumnMapping(Request $request)
         $visits = Visit::whereNotNull('other_terminals_found')
             ->whereRaw('JSON_LENGTH(other_terminals_found) > 0')
             ->orderBy('id')
-            ->get(['id', 'merchant_name', 'completed_at', 'other_terminals_found']);
+            ->get(['id', 'other_terminals_found']);
         foreach ($visits as $v) {
             foreach ((array) $v->other_terminals_found as $entry) {
                 $tid = is_array($entry) ? ($entry['id'] ?? null) : $entry;
                 if (is_numeric($tid) && in_array((int) $tid, $ids, true) && !isset($foundOn[(int) $tid])) {
-                    $foundOn[(int) $tid] = $v;
+                    $foundOn[(int) $tid] = $v->id;
                 }
             }
         }
 
         $visitCounts = DB::table('visit_terminals')->whereIn('terminal_id', $ids)
             ->select('terminal_id', DB::raw('count(*) as c'))->groupBy('terminal_id')->pluck('c', 'terminal_id');
+
+        // A terminal nobody listed as found falls back to its own latest visit.
+        $ownLatest = DB::table('visit_terminals')->whereIn('terminal_id', $ids)
+            ->select('terminal_id', DB::raw('MAX(visit_id) as visit_id'))->groupBy('terminal_id')->pluck('visit_id', 'terminal_id');
+
+        $visitFor = [];
+        foreach ($ids as $id) {
+            $visitFor[$id] = $foundOn[$id] ?? ($ownLatest[$id] ?? null);
+        }
+        $loaded = Visit::with('employee:id,first_name,last_name')
+            ->whereIn('id', array_values(array_unique(array_filter($visitFor))))
+            ->get()->keyBy('id');
 
         $out = [];
         foreach ($ids as $id) {
@@ -550,12 +563,26 @@ public function storeColumnMapping(Request $request)
                 $name = $m[1];
             }
             $note  = $log && str_contains($log->description, ' — ') ? trim(explode(' — ', $log->description, 2)[1]) : null;
-            $visit = $foundOn[$id] ?? null;
+            $visit = isset($visitFor[$id]) ? $loaded->get($visitFor[$id]) : null;
 
             $out[$id] = [
                 'found_by' => $name,
                 'note'     => $note,
-                'visit'    => $visit ? ['id' => $visit->id, 'merchant' => $visit->merchant_name, 'date' => $visit->completed_at] : null,
+                'visit'    => $visit ? [
+                    'id'             => $visit->id,
+                    'merchant'       => $visit->merchant_name,
+                    'date'           => $visit->completed_at,
+                    'employee'       => optional($visit->employee)->full_name,
+                    'assignment_id'  => $visit->assignment_id,
+                    'summary'        => $visit->visit_summary,
+                    'action_points'  => $visit->action_points,
+                    // Only photos that reached the server count, as on the Technician Visits page.
+                    'evidence_count' => count(array_filter(
+                        is_array($visit->evidence) ? $visit->evidence : [],
+                        fn ($u) => is_string($u) && MediaUrl::isViewable($u)
+                    )),
+                    'completed'      => $visit->completed_at !== null,
+                ] : null,
                 'visits'   => (int) ($visitCounts[$id] ?? 0),
             ];
         }
@@ -595,6 +622,14 @@ public function storeColumnMapping(Request $request)
                 'found_visit'=> $visit ? 'Visit #' . $visit['id'] . ($visit['merchant'] ? ' · ' . $visit['merchant'] : '') : '',
                 'note'       => $d['note'] ?? '',
                 'visits'     => $d['visits'] ?? 0,
+                'visit_id'   => $visit['id'] ?? '',
+                'visit_date' => !empty($visit['date']) ? $visit['date']->format('d M Y, H:i') : '',
+                'employee'   => $visit['employee'] ?? ($d['found_by'] ?? ''),
+                'assignment' => $visit['assignment_id'] ?? '',
+                'visit_status' => $visit ? (($visit['completed'] ?? false) ? 'Completed' : 'Pending') : '',
+                'summary'    => $visit['summary'] ?? '',
+                'issues'     => $visit['action_points'] ?? '',
+                'evidence'   => $visit['evidence_count'] ?? 0,
             ];
         });
 
@@ -610,7 +645,8 @@ public function storeColumnMapping(Request $request)
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF"); // Excel reads UTF-8
                 fputcsv($out, ['Found On', 'Found By', 'Terminal ID', 'Merchant', 'Client', 'Business Type', 'Contact Person', 'Phone',
-                               'Address', 'City', 'Region', 'Model', 'Serial Number', 'Status', 'Found During', 'Technician Note', 'Visits Since']);
+                               'Address', 'City', 'Region', 'Model', 'Serial Number', 'Status', 'Found During', 'Technician Note', 'Visits Since',
+                               'Visit ID', 'Visit Date', 'Employee', 'Assignment', 'Visit Status', 'Visit Summary', 'Issues / Action Points', 'Evidence']);
                 foreach ($rows as $r) {
                     fputcsv($out, array_values($r));
                 }

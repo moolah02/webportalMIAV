@@ -276,24 +276,85 @@
             <table class="ui-table">
                 <thead>
                     <tr>
-                        <th>Terminal ID</th>
+                        <th>ID</th>
+                        <th>Date &amp; Time</th>
+                        <th>Employee</th>
                         <th>Merchant</th>
+                        <th>Assignment</th>
+                        <th>Terminal</th>
+                        <th>Status</th>
+                        <th>Summary</th>
+                        <th>Evidence</th>
                         <th>Contact</th>
                         <th>Location</th>
                         <th>Model / Serial</th>
-                        <th>Status</th>
-                        <th>Discovered</th>
                         <th class="pt-th-actions">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($discoveries as $terminal)
+                    @php
+                        $found = $discoveryInfo[$terminal->id] ?? [];
+                        $v     = $found['visit'] ?? null;
+                    @endphp
                     <tr>
-                        <td><a href="{{ route('pos-terminals.show', $terminal) }}" class="pt-id mv-mono">{{ $terminal->terminal_id }}</a></td>
+                        <td>
+                            @if($v)
+                                <a href="{{ route('visits.show', $v['id']) }}" class="pt-id mv-mono">{{ $v['id'] }}</a>
+                            @else
+                                <span class="pt-none">—</span>
+                            @endif
+                        </td>
+                        <td style="white-space:nowrap;">
+                            @if($v && $v['date'])
+                                <div class="cell-primary">{{ $v['date']->format('M j, Y') }}</div>
+                                <div class="cell-sub">{{ $v['date']->format('H:i') }}</div>
+                            @else
+                                <div class="cell-primary">{{ $terminal->created_at->copy()->timezone('Africa/Harare')->format('M j, Y') }}</div>
+                                <div class="cell-sub">{{ $terminal->created_at->copy()->timezone('Africa/Harare')->format('H:i') }} · registered</div>
+                            @endif
+                        </td>
+                        <td style="white-space:nowrap;">{{ $v['employee'] ?? $found['found_by'] ?? '—' }}</td>
                         <td>
                             <div class="cell-primary">{{ $terminal->merchant_name }}</div>
+                            @if($terminal->merchant_id)
+                            <div class="cell-sub">ID: <span class="mv-mono">{{ $terminal->merchant_id }}</span></div>
+                            @endif
                             @if($terminal->business_type)
                             <div class="cell-sub">{{ $terminal->business_type }}</div>
+                            @endif
+                        </td>
+                        <td class="mv-mono" style="font-size:12px;">{{ $v['assignment_id'] ?? '—' }}</td>
+                        <td>
+                            <a href="{{ route('pos-terminals.show', $terminal) }}" class="pt-id mv-mono">{{ $terminal->terminal_id }}</a>
+                            {{-- A collected device is not at a site, so the row must not read as though it still is. --}}
+                            <div class="cell-sub">{{ $terminal->statusLabel() }}@if(($terminal->lifecycle_status ?? 'deployed') !== 'deployed') · {{ $terminal->lifecycleLabel() }}@endif</div>
+                        </td>
+                        <td>
+                            @if($v && $v['completed'])
+                                <span class="badge badge-green"><svg class="mv-i" aria-hidden="true"><use href="#i-check"/></svg> Completed</span>
+                            @elseif($v)
+                                <span class="badge badge-yellow"><svg class="mv-i" aria-hidden="true"><use href="#i-hourglass"/></svg> Pending</span>
+                            @else
+                                <span class="pt-none">—</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($v && $v['summary'])
+                                <div>{{ \Illuminate\Support\Str::limit($v['summary'], 100) }}</div>
+                            @endif
+                            @if($v && $v['action_points'])
+                                <div class="cell-sub">{{ \Illuminate\Support\Str::limit($v['action_points'], 80) }}</div>
+                            @endif
+                            @if(!$v || (!$v['summary'] && !$v['action_points']))
+                                <span class="pt-none">—</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($v && $v['evidence_count'] > 0)
+                                <span class="badge badge-blue"><svg class="mv-i" aria-hidden="true"><use href="#i-paperclip"/></svg> {{ $v['evidence_count'] }}</span>
+                            @else
+                                <span class="pt-none">None</span>
                             @endif
                         </td>
                         <td>
@@ -324,36 +385,14 @@
                             <span class="pt-none">—</span>
                             @endif
                         </td>
-                        <td>
-                            @php
-                                $statusClass = match($terminal->status) {
-                                    'active'      => 'badge-green',
-                                    'offline'     => 'badge-gray',
-                                    'maintenance' => 'badge-yellow',
-                                    'faulty'      => 'badge-red',
-                                    // A device the office has only ever had on
-                                    // paper makes no claim either way.
-                                    'unseen'      => 'badge-gray',
-                                    default       => 'badge-gray',
-                                };
-                            @endphp
-                            <span class="status-badge {{ $statusClass }}">{{ $terminal->statusLabel() }}</span>
-                            {{-- A collected device is not at a site, so the row must
-                                 not read as though it still is. --}}
-                            @if(($terminal->lifecycle_status ?? 'deployed') !== 'deployed')
-                                <span class="status-badge {{ $terminal->lifecycle_status === 'retired' ? 'badge-gray' : 'badge-yellow' }}">{{ $terminal->lifecycleLabel() }}</span>
-                            @endif
-                        </td>
-                        <td>
-                            @php $found = $discoveryInfo[$terminal->id] ?? []; @endphp
-                            <div class="cell-primary">{{ $terminal->created_at->copy()->timezone('Africa/Harare')->format('j M Y, H:i') }}</div>
-                            <div class="cell-sub">
-                                {{ !empty($found['found_by']) ? 'by ' . $found['found_by'] : $terminal->created_at->diffForHumans() }}@if(!empty($found['visit'])) · visit #{{ $found['visit']['id'] }}@endif
-                            </div>
-                        </td>
                         <td class="pt-td-actions">
                             <div class="action-group">
-                                <a href="{{ route('pos-terminals.show', $terminal) }}" class="action-btn action-view" title="View" aria-label="View">
+                                @if($v)
+                                <a href="{{ route('visits.show', $v['id']) }}" class="action-btn action-view" title="View visit" aria-label="View visit">
+                                    <svg class="mv-i mv-i-sm" aria-hidden="true"><use href="#i-clipboard"/></svg>
+                                </a>
+                                @endif
+                                <a href="{{ route('pos-terminals.show', $terminal) }}" class="action-btn action-view" title="View terminal" aria-label="View terminal">
                                     <svg class="mv-i mv-i-sm" aria-hidden="true"><use href="#i-eye"/></svg>
                                 </a>
                                 <a href="{{ route('pos-terminals.edit', $terminal) }}" class="action-btn action-edit" title="Edit / Promote" aria-label="Edit / Promote">
@@ -364,7 +403,7 @@
                     </tr>
                     @empty
                     <tr class="pt-empty-row">
-                        <td colspan="8">
+                        <td colspan="13">
                             <div class="pt-empty">
                                 <svg class="mv-i" aria-hidden="true"><use href="#i-search"/></svg>
                                 No field-discovered terminals yet.
