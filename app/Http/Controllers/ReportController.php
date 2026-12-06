@@ -275,7 +275,7 @@ class ReportController extends Controller
      * Excel workbook of the same rows. The format was accepted by validation
      * and then refused by the switch, so asking for it only produced an error.
      */
-    private function exportXlsx($results, string $filename, array $config)
+    public function exportXlsx($results, string $filename, array $config)
     {
         @ini_set('memory_limit', '512M');
 
@@ -368,7 +368,7 @@ class ReportController extends Controller
         }
     }
 
-    private function exportPdf($results, string $filename, array $config)
+    public function exportPdf($results, string $filename, array $config)
     {
         ini_set('memory_limit', '512M');
 
@@ -383,7 +383,7 @@ class ReportController extends Controller
             'filename'   => $filename,
             'baseTable'  => $config['base']['table'] ?? '',
             'title'      => $config['title'] ?? null, // preset / template name
-            'filterNotes' => $this->describeFilters($config['where'] ?? []),
+            'filterNotes' => $config['filter_notes'] ?? $this->describeFilters($config['where'] ?? []),
             'rowCount'   => $results->count(),
             'truncated'  => $truncated,
             'generatedAt' => now()->format('d M Y, H:i'),

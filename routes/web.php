@@ -1117,6 +1117,8 @@ Route::middleware(['auth', 'active.employee'])->group(function () {
     Route::middleware('auth')->prefix('api/report')->group(function () {
         Route::post('/preview', [ReportController::class, 'preview'])->name('api.report.preview');
         Route::post('/sql-preview', [ReportController::class, 'previewSql'])->name('api.report.sql-preview');
+        Route::post('/smart', [\App\Http\Controllers\CoverageReportController::class, 'preview'])->name('api.report.smart');
+        Route::post('/smart/export', [\App\Http\Controllers\CoverageReportController::class, 'export'])->name('api.report.smart.export');
         Route::post('/export', [ReportController::class, 'export'])->name('api.report.export');
         Route::get('/fields', [ReportController::class, 'getAvailableFields'])->name('api.report.fields');
 

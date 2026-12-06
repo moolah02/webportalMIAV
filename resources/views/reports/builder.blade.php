@@ -352,6 +352,7 @@
 .rb-row-badge.is-partial { background:var(--mv-warn-soft); color:var(--mv-warn); }
 .rb-results-notes { width:100%; display:flex; flex-direction:column; gap:6px; }
 .rb-limit-note { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--mv-warn); }
+.rb-smart-note { font-size:12.5px; color:var(--rb-sub); padding:8px 10px; background:var(--rb-muted); border:1px solid var(--rb-border); border-radius:8px; }
 .rb-limit-note .mv-i { width:14px; height:14px; }
 .rb-filter-summary { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px; color:var(--rb-sub); }
 .rb-fs-chip { display:inline-flex; align-items:center; gap:4px; padding:1px 4px 1px 8px; border:1px solid var(--rb-border); border-radius:6px; background:var(--rb-muted); color:var(--rb-text); }
@@ -393,8 +394,8 @@
             </div>
             <div class="rb-topbar-right">
 
-                <span :title="fields.length === 0 ? 'Add at least one column from the left panel first' : 'Run your report'">
-                <button @click="runReport()" :disabled="loading || fields.length === 0" class="rb-btn rb-btn-primary rb-btn-run">
+                <span :title="(fields.length === 0 && !smartKind) ? 'Add at least one column from the left panel first' : 'Run your report'">
+                <button @click="runReport()" :disabled="loading || (fields.length === 0 && !smartKind)" class="rb-btn rb-btn-primary rb-btn-run">
                     <span x-show="!loading" class="rb-run-label"><svg class="mv-i" aria-hidden="true"><use href="#i-play"/></svg>Run Report</span>
                     <span x-show="loading" class="rb-run-label">
                         <span style="width:13px;height:13px;border:2px solid rgba(31,79,135,.25);border-top-color:currentColor;border-radius:50%;animation:rb-spin .7s linear infinite;display:inline-block;"></span>
@@ -458,7 +459,7 @@
 
             <div class="rb-strip-group">
                 <label>Data Source</label>
-                <select class="rb-strip-select" x-model="config.baseTable" @change="onDataSourceChange()" style="min-width:160px;">
+                <select class="rb-strip-select" x-model="config.baseTable" @change="onDataSourceChange()" :disabled="!!smartKind" style="min-width:160px;">
                     <template x-for="(t,tn) in availableFields" :key="tn">
                         <option :value="tn" x-text="t.label"></option>
                     </template>
@@ -492,7 +493,7 @@
 
             <div class="rb-strip-group">
                 <label>Terminals</label>
-                <select class="rb-strip-select" x-model="config.terminalSource" :disabled="!terminalSourceApplies()"
+                <select class="rb-strip-select" x-model="config.terminalSource" :disabled="!terminalSourceApplies() || smartKind === 'coverage'"
                         :title="terminalSourceApplies() ? 'Terminals found on site by technicians are extra work — they were not on the original list' : 'This data source is not about terminals'">
                     <option value="">All terminals</option>
                     <option value="office">Original list only</option>
@@ -502,7 +503,7 @@
 
             <div class="rb-strip-group">
                 <label>Visited</label>
-                <select class="rb-strip-select" x-model="config.visitState" :disabled="!visitStateApplies()"
+                <select class="rb-strip-select" x-model="config.visitState" :disabled="!visitStateApplies() || !!smartKind"
                         :title="visitStateApplies() ? 'Whether a technician has ever recorded a visit to the terminal' : 'This filter only applies to a POS Terminals report'">
                     <option value="">Visited or not</option>
                     <option value="never">Never visited</option>
@@ -514,7 +515,7 @@
 
             <div class="rb-strip-group">
                 <label>Date Column</label>
-                <select class="rb-strip-select" x-model="config.dateColumn" style="min-width:160px;">
+                <select class="rb-strip-select" x-model="config.dateColumn" :disabled="!!smartKind" :title="smartKind ? 'Ready-made reports use the visit date' : ''" style="min-width:160px;">
                     <option value="">No date filter</option>
                     <optgroup label="In this report">
                         <template x-for="o in dateColumnOptions().inReport" :key="o.value">
@@ -543,12 +544,12 @@
 
             <div class="rb-strip-group">
                 <label>Rows</label>
-                <input type="number" class="rb-strip-input" x-model.number="config.limit" min="1" max="10000" style="text-align:center;">
+                <input type="number" class="rb-strip-input" x-model.number="config.limit" min="1" max="10000" :disabled="!!smartKind" style="text-align:center;">
             </div>
 
             <div class="rb-strip-group">
                 <label>Order</label>
-                <select class="rb-strip-select" x-model="config.sort" :disabled="hasAggregates()"
+                <select class="rb-strip-select" x-model="config.sort" :disabled="hasAggregates() || !!smartKind"
                         :title="hasAggregates() ? 'Grouped reports are not sorted' : ''">
                     <option value="activity">Newest added or edited first</option>
                     <option value="date_desc" :disabled="!config.dateColumn">Date column, newest first</option>
@@ -559,7 +560,7 @@
         </div>
 
         {{-- Filters on any field --}}
-        <div class="rb-strip" style="gap:8px; align-items:flex-start;">
+        <div class="rb-strip" x-show="!smartKind" style="gap:8px; align-items:flex-start;">
             <div class="rb-having-head">
                 <label>Filters</label>
                 <button type="button" class="rb-btn rb-btn-secondary rb-btn-sm" style="margin-left:auto;" @click="addFilter()">
@@ -698,7 +699,10 @@
                         <span x-show="hasAggregates()" class="rb-agg-hint"><svg class="mv-i" aria-hidden="true"><use href="#i-info"/></svg> Non-aggregated fields will be grouped</span>
                     </div>
                     <div class="rb-columns-body">
-                        <div class="rb-dropzone"
+                        <div class="rb-smart-note" x-show="smartKind" x-cloak>
+                            Ready-made report: the columns are fixed. Choose a client, region, terminals or dates above, then press Run Report. Click any field on the left to build your own report instead.
+                        </div>
+                        <div class="rb-dropzone" x-show="!smartKind"
                              :class="{ over: draggingOver }"
                              @dragover.prevent="draggingOver=true"
                              @dragleave="draggingOver=false"
@@ -800,9 +804,12 @@
                         </div>
                         <span x-show="reportData && reportData.length > 0"
                               class="rb-results-meta"
-                              x-text="fields.length + ' column' + (fields.length===1?'':'s')">
+                              x-text="(smartKind ? reportColumns.length : fields.length) + ' column' + ((smartKind ? reportColumns.length : fields.length)===1?'':'s')">
                         </span>
                         <div class="rb-results-notes" x-show="reportData" x-cloak>
+                            <div class="rb-filter-summary" x-show="smartKind && smartNote">
+                                <span x-text="smartNote"></span>
+                            </div>
                             <div class="rb-limit-note" x-show="isPartial()">
                                 <svg class="mv-i" aria-hidden="true"><use href="#i-alert-triangle"/></svg>
                                 <span x-text="'Showing the first ' + reportData?.length + ' of ' + reportTotal + ' rows. Exports include all rows.'"></span>
@@ -905,6 +912,20 @@
         <div class="rb-modal-lg">
             <h3>Templates</h3>
 
+            {{-- ── Ready-made reports ── --}}
+            <div style="margin-bottom:16px;">
+                <div class="rb-section-label">Ready-made reports</div>
+                <div class="rb-preset-grid">
+                    <template x-for="t in smartTemplates" :key="t.kind">
+                        <button class="rb-preset-card" @click="applySmart(t)">
+                            <div class="rb-preset-icon"><svg class="mv-i" aria-hidden="true"><use href="#i-chart"/></svg></div>
+                            <div class="rb-preset-name" x-text="t.name"></div>
+                            <div class="rb-preset-desc" x-text="t.desc"></div>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
             {{-- ── Built-in Presets ── --}}
             <div style="margin-bottom:16px;min-height:0;max-height:60vh;overflow-y:auto;">
                 <div class="rb-section-label">Built-in Presets</div>
@@ -1001,6 +1022,16 @@ document.addEventListener('alpine:init', () => {
     filters: [], // { field, op, value } rows that narrow the report by any field
     countField: { label: 'Number of records', expression: '*', category: 'measures', aggregate: 'COUNT', type: 'numeric' },
     sqlQuery: '',
+    smartKind: '', // a ready-made report: fixed columns, the strip above supplies the filters
+    smartNote: '',
+    smartTemplates: [
+      { kind: 'coverage', name: 'Coverage Summary',    desc: 'Terminals expected, discovered and visited, with the coverage percentage.' },
+      { kind: 'outcome',  name: 'Device Outcome',      desc: 'Working, Not Working, Not Found and Denied Access, one count each.' },
+      { kind: 'active',   name: 'Active and Inactive', desc: 'Active, Inactive, Not Found and Denied Access, one count each.' },
+      { kind: 'issues',   name: 'Issues Found',        desc: 'One bar per issue with the count on each, including No issues.' },
+      { kind: 'actions',  name: 'Corrective Actions',  desc: 'One bar per action taken, with Not recorded shown too.' },
+      { kind: 'attended', name: 'Issues Addressed',    desc: 'How many terminals with an issue were addressed, and the percentage.' },
+    ],
     reportTitle: '', // preset/template name, printed on the PDF
 
     config: {
@@ -1151,6 +1182,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     addField(field) {
+      if (this.smartKind) { this.smartKind = ''; this.smartNote = ''; this.reportData = null; this.reportColumns = []; this.reportTitle = ''; }
       if (this.fields.some(f => f.expression === field.expression)) {
         this.errorMessage = `"${field.label}" is already in the report.`;
         return;
@@ -1194,6 +1226,7 @@ document.addEventListener('alpine:init', () => {
 
     clearAll() {
       this.fields = []; this.filters = []; this.having = []; this.reportData = null; this.reportColumns = []; this.reportTitle = '';
+      this.smartKind = ''; this.smartNote = '';
       this.errorMessage = ''; this.successMessage = '';
       this.clearDraft();
       this.destroyChart();
@@ -1332,9 +1365,29 @@ document.addEventListener('alpine:init', () => {
 
         const manyLabels = isPie && labels.length > 6;
 
+        // Writes each value on its bar so a chart pasted into a report can be read without hovering.
+        const valueLabels = {
+          id: 'valueLabels',
+          afterDatasetsDraw(chart) {
+            if (isPie || labels.length > 25) return;
+            const ctx = chart.ctx;
+            ctx.save();
+            ctx.font = '600 11px "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+            ctx.fillStyle = '#16202C';
+            chart.getDatasetMeta(0).data.forEach((el, i) => {
+              const v = chart.data.datasets[0].data[i];
+              if (v === null || v === undefined) return;
+              if (isHBar) { ctx.textAlign = 'left';   ctx.textBaseline = 'middle'; ctx.fillText(v, el.x + 6, el.y); }
+              else        { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(v, el.x, el.y - 4); }
+            });
+            ctx.restore();
+          }
+        };
+
         Chart.defaults.font.family = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
         this.chartInstance = new Chart(canvas.getContext('2d'), {
           type: chartJsType,
+          plugins: [valueLabels],
           data: {
             labels,
             datasets: [{
@@ -1358,6 +1411,7 @@ document.addEventListener('alpine:init', () => {
             responsive:          true,
             maintainAspectRatio: false,
             indexAxis:           isHBar ? 'y' : 'x',
+            layout:              { padding: { top: 18, right: isHBar ? 28 : 0 } },
             cutout:              this.chartType === 'doughnut' ? '68%' : 0,
             plugins: {
               legend: isPie ? {
@@ -1697,6 +1751,50 @@ document.addEventListener('alpine:init', () => {
       return `The server could not complete that request (HTTP ${res.status}).`;
     },
 
+    applySmart(t) {
+      this.smartKind = t.kind;
+      this.smartNote = '';
+      this.reportTitle = t.name;
+      this.fields = []; this.filters = []; this.having = [];
+      this.config.baseTable  = 'pos_terminals';
+      this.config.dateColumn = 'technician_visits.visit_date';
+      this.reportData = null; this.reportColumns = [];
+      this.showTemplateModal = false;
+      this.runReport();
+    },
+
+    smartPayload() {
+      return {
+        kind:            this.smartKind,
+        client_id:       this.config.clientId || null,
+        region:          this.config.regionId || null,
+        terminal_source: this.config.terminalSource || null,
+        date_from:       this.config.dateFrom || null,
+        date_to:         this.config.dateTo || null,
+      };
+    },
+
+    async runSmart() {
+      this.loading = true; this.errorMessage = ''; this.successMessage = '';
+      try {
+        const res = await this.postJson('/api/report/smart', this.smartPayload());
+        if (!res.ok) { this.errorMessage = await this.failureText(res); return; }
+        const r = await res.json();
+        if (r.success) {
+          this.reportData    = r.data;
+          this.reportTotal   = r.count;
+          this.reportColumns = r.columns;
+          this.smartNote     = r.note || '';
+          if (this.showChart && r.data.length > 0) {
+            this.chartLabelCol = '';
+            this.chartValueCol = '';
+            this.renderChart();
+          }
+        } else this.errorMessage = r.error || 'The report could not be built.';
+      } catch(e) { this.errorMessage = 'Request failed: ' + e.message; }
+      finally { this.loading = false; }
+    },
+
     async runSqlQuery() {
       if (!this.sqlQuery.trim()) { this.errorMessage = 'Enter a SQL query.'; return; }
       this.loading = true;
@@ -1722,6 +1820,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     async runReport() {
+      if (this.smartKind) return this.runSmart();
       if (!this.fields.length) { this.errorMessage = 'Add at least one column first.'; return; }
       this.loading = true; this.errorMessage = ''; this.successMessage = '';
       try {
@@ -1746,6 +1845,18 @@ document.addEventListener('alpine:init', () => {
 
     async exportReport(format) {
       this.errorMessage = '';
+      if (this.smartKind) {
+        try {
+          const slug = (this.reportTitle || 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
+          const filename = slug + '_' + new Date().toISOString().slice(0, 10);
+          const res = await this.postJson('/api/report/smart/export', { ...this.smartPayload(), format });
+          if (!res.ok) { this.errorMessage = 'Export failed: ' + await this.failureText(res); return; }
+          const url = URL.createObjectURL(await res.blob());
+          const a   = Object.assign(document.createElement('a'), { href: url, download: filename + '.' + format });
+          document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+        } catch(e) { this.errorMessage = 'Export failed: ' + e.message; }
+        return;
+      }
       try {
         const payload = this.buildPayload();
         const slug = (this.reportTitle || 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
@@ -1799,6 +1910,7 @@ document.addEventListener('alpine:init', () => {
       this.config = { baseTable: preset.baseTable, regionId: '', clientId: '', terminalSource: preset.terminalSource || '', dateColumn: preset.dateColumn || '', dateFrom: '', dateTo: '', limit: 100, sort: preset.sort || 'activity' };
       this.reportTitle = preset.name;
       this.filters = []; this.having = [];
+      this.smartKind = ''; this.smartNote = '';
       this.reportData = null; this.reportColumns = [];
       this.showTemplateModal = false;
       this.runReport();
@@ -2013,6 +2125,7 @@ document.addEventListener('alpine:init', () => {
         this.config = { baseTable:p.baseTable||'pos_terminals', regionId:p.regionId||'', clientId:p.clientId||'', terminalSource:p.terminalSource||'', visitState:p.visitState||'', dateColumn:p.dateColumn||'', dateFrom:p.dateFrom||'', dateTo:p.dateTo||'', limit:p.limit||100, sort:p.sort||'activity' };
         this.having = Array.isArray(p.having) ? p.having : [];
         this.filters = Array.isArray(p.filters) ? p.filters : [];
+        this.smartKind = ''; this.smartNote = '';
         this.reportTitle = tpl.name || '';
         this.reportData = null; this.reportColumns = [];
         this.runReport();

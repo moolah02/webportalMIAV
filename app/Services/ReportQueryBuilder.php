@@ -763,7 +763,7 @@ class ReportQueryBuilder
             'created_at', 'updated_at', 'installation_date', 'last_service_date',
             'contract_start_date', 'contract_end_date', 'scheduled_date',
             'start_date', 'end_date', 'completed_at', 'resolved_at',
-            'started_at', 'ended_at'
+            'started_at', 'ended_at', 'visit_date'
         ];
 
         $numericColumns = ['id', 'client_id', 'region_id', 'employee_id', 'technician_id'];
