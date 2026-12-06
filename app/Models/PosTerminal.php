@@ -115,6 +115,12 @@ class PosTerminal extends Model
         // nothing ever gave it a label - so 70 devices a technician had found
         // and reported on displayed the raw database word.
         'inactive'  => 'Not working',
+        // A device a technician came across on site and registered. It has
+        // been seen - somebody stood at it and typed its serial number - but
+        // it has not been inspected, so nothing is claimed about whether it
+        // works. What it must never say is "Not yet visited", which is how a
+        // discovery read until now: the one status it cannot possibly have.
+        'discovered' => 'Found on site',
     ];
 
     /**
@@ -143,6 +149,8 @@ class PosTerminal extends Model
             'active'      => 'badge-green',
             'faulty', 'not_found', 'inactive' => 'badge-red',
             'maintenance', 'no_access' => 'badge-yellow',
+            // Seen but not assessed - neither good news nor bad.
+            'discovered'  => 'badge-blue',
             // 'offline', 'decommissioned', and a device the office has only
             // ever had on paper, which makes no claim either way.
             default       => 'badge-gray',
