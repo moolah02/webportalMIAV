@@ -30,12 +30,14 @@
 
 /* ─── Page shell ─────────────────────────────────────────────── */
 .rb-page {
-    display: grid;
-    grid-template-rows: auto auto 1fr;
-    height: calc(100vh - 124px);
-    min-height: 600px;
-    gap: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 124px);
 }
+.rb-page > .rb-topbar,
+.rb-page > .rb-strip { flex-shrink: 0; }
+/* The results always get a usable height; the page scrolls when the strips above take the rest. */
+.rb-page > .rb-body { flex: 1 0 520px; }
 
 /* ─── Toolbar ────────────────────────────────────────────────── */
 .rb-topbar {
@@ -563,6 +565,7 @@
         <div class="rb-strip" x-show="!smartKind" style="gap:8px; align-items:flex-start;">
             <div class="rb-having-head">
                 <label>Filters</label>
+                <span x-show="filters.length === 0" class="rb-strip-note" style="padding:0;">Narrow the report by any field, for example Terminal Model is a particular model.</span>
                 <button type="button" class="rb-btn rb-btn-secondary rb-btn-sm" style="margin-left:auto;" @click="addFilter()">
                     <svg class="mv-i" aria-hidden="true"><use href="#i-plus"/></svg> Add filter
                 </button>
@@ -591,9 +594,6 @@
                             @click="filters.splice(idx, 1)">&times;</button>
                 </div>
             </template>
-            <div x-show="filters.length === 0" class="rb-strip-note">
-                Narrow the report by any field, for example Terminal Model is a particular model.
-            </div>
         </div>
 
         {{-- ═══════════════════════════════════════════════
