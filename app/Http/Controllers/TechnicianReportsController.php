@@ -100,16 +100,21 @@ class TechnicianReportsController extends Controller
         return response()->stream(function () use ($visits) {
             $file = fopen('php://output', 'w');
             fwrite($file, "\xEF\xBB\xBF");   // BOM, so Excel reads accented names correctly
-            fputcsv($file, ['ID', 'Date', 'Merchant', 'Merchant ID', 'Employee', 'Assignment', 'Terminal ID', 'Status', 'Summary', 'Action Points']);
+            // Column order asked for by the office: the terminal code sits right
+            // after the date, with the merchant beside it. It used to be seventh,
+            // behind Merchant, Merchant ID, Employee and Assignment, so the three
+            // things anyone actually scans for - when, which device, whose shop -
+            // were spread across the sheet and the code was off to the right.
+            fputcsv($file, ['ID', 'Date', 'Terminal ID', 'Merchant', 'Merchant ID', 'Employee', 'Assignment', 'Status', 'Summary', 'Action Points']);
             foreach ($visits as $v) {
                 fputcsv($file, [
                     $v->id,
                     optional($v->completed_at)->format('Y-m-d H:i'),
+                    $this->codeFor($v) ?? '',
                     $v->merchant_name,
                     $v->merchant_id,
                     optional($v->employee)->full_name ?? $v->employee_id,
                     $v->assignment_id,
-                    $this->codeFor($v) ?? '',
                     $v->completed_at ? 'Completed' : 'Pending',
                     $v->visit_summary,
                     $v->action_points,
