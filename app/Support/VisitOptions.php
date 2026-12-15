@@ -17,6 +17,52 @@ namespace App\Support;
 class VisitOptions
 {
     /**
+     * Issues found on site, as offered today.
+     *
+     * This list was inline in two controllers and three Blade views, one of
+     * them an `in:` rule - so a choice added to the forms but missed in the
+     * rule would be offered and then rejected on save. It lives here now for
+     * the same reason the corrective actions do.
+     *
+     * "Responsible person not on site" was added in December 2026. It is not
+     * "Denied access": nobody refused the technician anything, the one person
+     * who could open up or sign simply was not there, and until there was a
+     * word for it that trip was recorded as a refusal or not at all.
+     */
+    public const ISSUES_FOUND = [
+        'No issues',
+        'Not In Use',
+        'Denied access',
+        'Responsible person not on site',
+        'Missing Device',
+        'Technical Issues',
+        'Hardware Fault',
+        'Device relocated',
+        'Merchant Closed',
+        'Merchant Relocated',
+        'Merchant Not Located',
+        'Returned to HQ',
+        'Returned to Bank',
+    ];
+
+    /**
+     * An `in:` rule listing every accepted issue.
+     *
+     * The mobile app lets a technician pick several and sends them joined with
+     * ", ", so a stored value is not always a single option. This rule is for
+     * the single-select web forms only; do not point it at the mobile payload.
+     */
+    public static function issuesFoundRule(): string
+    {
+        $accepted = array_filter(
+            self::ISSUES_FOUND,
+            fn ($value) => ! str_contains($value, ','),
+        );
+
+        return 'in:'.implode(',', $accepted);
+    }
+
+    /**
      * Corrective action taken, as offered today.
      *
      * After the November 2026 training the technicians asked for the wording

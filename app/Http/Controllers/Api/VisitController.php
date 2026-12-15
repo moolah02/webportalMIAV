@@ -24,28 +24,14 @@ class VisitController extends Controller
             'success' => true,
             'data' => [
                 // The one findings vocabulary, same as the apps offer and the web
-                // accepts (SiteVisitController's 'issues_found' rule). A list that
-                // drifts from that rule hands callers options the web then rejects.
-                'issues_found' => [
-                    'No issues',
-                    'Not In Use',
-                    'Denied access',
-                    'Missing Device',
-                    'Technical Issues',
-                    'Hardware Fault',
-                    'Device relocated',
-                    'Merchant Closed',
-                    'Merchant Relocated',
-                    'Merchant Not Located',
-                    'Returned to HQ',
-                    'Returned to Bank',
-                ],
-                'corrective_action' => [
-                    'No Action needed',
-                    'Follow up needed',
-                    'Replacement needed',
-                    'Escalate to Merchant HQ',
-                ],
+                // accepts (SiteVisitController's rules). A list that drifts from
+                // those rules hands callers options the web then rejects - which
+                // is exactly what had happened here: every corrective action
+                // below was spelled differently from the accepted list, so all
+                // four would have failed validation on save. Both now read from
+                // VisitOptions, so there is nothing left to drift from.
+                'issues_found'      => \App\Support\VisitOptions::ISSUES_FOUND,
+                'corrective_action' => \App\Support\VisitOptions::CORRECTIVE_ACTIONS,
             ],
         ]);
     }

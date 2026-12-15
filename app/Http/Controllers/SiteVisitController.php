@@ -322,7 +322,7 @@ class SiteVisitController extends Controller
             'terminal_status'       => ['required', 'in:active,inactive,not_found,relocated,replaced,access_denied'],
             'terminal_condition'    => ['nullable', 'in:good,fair,poor,damaged'],
             'condition_notes'       => ['nullable', 'string', 'max:1000'],
-            'issues_found'          => ['nullable', 'string', 'in:No issues,Not In Use,Denied access,Missing Device,Technical Issues,Hardware Fault,Device relocated,Merchant Closed,Merchant Relocated,Merchant Not Located,Returned to HQ,Returned to Bank'],
+            'issues_found'          => ['nullable', 'string', \App\Support\VisitOptions::issuesFoundRule()],
             'corrective_action'     => ['nullable', 'string', \App\Support\VisitOptions::correctiveActionRule()],
             'visit_summary'         => ['nullable', 'string', 'max:2000'],
         ]);
