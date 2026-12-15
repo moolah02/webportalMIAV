@@ -786,14 +786,17 @@ class SystemReportsController extends Controller
             ->limit(5000)
             ->get();
 
-        $csvData = [['Visit Date', 'Technician', 'Terminal ID', 'Merchant', 'Client', 'Status on Visit', 'Condition', 'Issues Found', 'Corrective Action']];
+        // Same order as the Technician Visits export: date, then the terminal
+        // code, then the merchant. The technician moves along one place so the
+        // three columns anyone scans for sit together at the left.
+        $csvData = [['Visit Date', 'Terminal ID', 'Merchant', 'Technician', 'Client', 'Status on Visit', 'Condition', 'Issues Found', 'Corrective Action']];
 
         foreach ($visits as $visit) {
             $csvData[] = [
                 optional($visit->visit_date)->format('Y-m-d') ?? '',
-                $visit->technician ? $visit->technician->first_name . ' ' . $visit->technician->last_name : 'N/A',
                 $visit->posTerminal->terminal_id ?? 'N/A',
                 $visit->posTerminal->merchant_name ?? 'N/A',
+                $visit->technician ? $visit->technician->first_name . ' ' . $visit->technician->last_name : 'N/A',
                 $visit->client->company_name ?? 'N/A',
                 $visit->terminal_status_during_visit ?? 'N/A',
                 $visit->terminal_condition ?? 'N/A',
