@@ -82,6 +82,25 @@ class ReportQueryBuilder
         'job_assignments.technician_id = employees.id',
     ];
 
+    /**
+     * Fields that are not columns: a fixed SQL expression offered as one field.
+     *
+     * The office asked for the technician's name on a report the way the
+     * Technician Visits page shows it. First and last name were already
+     * available, but as two separate fields in their own group, which reads as
+     * the name being missing - you have to know to add both.
+     *
+     * The expression is a constant written here and is never built from
+     * anything the user sends. The allow-list that guards every other column
+     * is untouched: a key either is in this map or it is not, and the value is
+     * never derived from the request. Selectable and filterable; NOT allowed in
+     * GROUP BY or ORDER BY, which quote an identifier straight into the SQL and
+     * would break on an expression - validateFilterColumn refuses it there.
+     */
+    private const VIRTUAL_COLUMNS = [
+        'employees.technician' => "TRIM(CONCAT_WS(' ', `employees`.`first_name`, `employees`.`last_name`))",
+    ];
+
     // A visit, its terminal row and its report detail row describe the same visit.
     // When a report needs more than one of these tables they are linked to each
     // other through the visit, never separately to the terminal: joined separately,
@@ -438,10 +457,17 @@ class ReportQueryBuilder
             $operator = strtolower($filter['operator']);
             $value    = $filter['value'] ?? null;
 
-            $this->validateFilterColumn($column);
+            $this->validateFilterColumn($column, true);
 
             if (!in_array($operator, self::ALLOWED_OPERATORS)) {
                 throw new InvalidArgumentException('Invalid filter operator: ' . $operator);
+            }
+
+            // A virtual field filters on its expression. The expression is a
+            // constant from VIRTUAL_COLUMNS; the VALUE is still bound by the
+            // query builder, exactly as it is for a real column.
+            if (array_key_exists($column, self::VIRTUAL_COLUMNS)) {
+                $column = DB::raw(self::VIRTUAL_COLUMNS[$column]);
             }
 
             switch ($operator) {
@@ -542,8 +568,19 @@ class ReportQueryBuilder
         return $function . '(' . $this->quoteExpression($argument) . ')';
     }
 
-    private function validateFilterColumn(string $column): void
+    private function validateFilterColumn(string $column, bool $allowVirtual = false): void
     {
+        if (array_key_exists($column, self::VIRTUAL_COLUMNS)) {
+            if ($allowVirtual) {
+                return;
+            }
+            // GROUP BY and ORDER BY quote their argument as an identifier, so an
+            // expression would be emitted as a column name that does not exist.
+            throw new InvalidArgumentException(
+                'This field can be shown and filtered on, but not grouped or sorted by: ' . $column
+            );
+        }
+
         if (strpos($column, '.') === false) {
             throw new InvalidArgumentException('Filter column must include table prefix: ' . $column);
         }
@@ -590,7 +627,10 @@ class ReportQueryBuilder
         if (!empty($config['where'])) {
             foreach ($config['where'] as $filter) {
                 if (!empty($filter['column'])) {
-                    $this->validateFilterColumn($filter['column']);
+                    // Virtual fields are filterable; applyWhereFilters resolves
+                    // them to their expression. Checked here too, so a bad
+                    // column is refused before any query is built.
+                    $this->validateFilterColumn($filter['column'], true);
                 }
             }
         }
@@ -623,6 +663,10 @@ class ReportQueryBuilder
             if (!in_array(strtoupper($field['aggregate']), self::AGGREGATE_FUNCTIONS)) {
                 throw new InvalidArgumentException('Invalid aggregate function: ' . $field['aggregate']);
             }
+        }
+
+        if (array_key_exists($field['expr'], self::VIRTUAL_COLUMNS)) {
+            return;
         }
 
         if (strpos($field['expr'], '.') !== false) {
@@ -685,7 +729,14 @@ class ReportQueryBuilder
     {
         // Backtick-quote table.column so reserved words (condition, status, etc.) never break.
         // COUNT(*) is a special, allowlisted case and must not become COUNT(`*`).
-        $quotedExpr = $field['expr'] === '*' ? '*' : $this->quoteExpression($field['expr']);
+        // A virtual field's SQL is the constant from VIRTUAL_COLUMNS, already
+        // quoted there, so it is used as written rather than treated as an
+        // identifier to quote.
+        $quotedExpr = match (true) {
+            array_key_exists($field['expr'], self::VIRTUAL_COLUMNS) => self::VIRTUAL_COLUMNS[$field['expr']],
+            $field['expr'] === '*'                                  => '*',
+            default                                                 => $this->quoteExpression($field['expr']),
+        };
 
         if (!empty($field['aggregate'])) {
             $expr = strtoupper($field['aggregate']) . '(' . $quotedExpr . ')';
@@ -698,6 +749,12 @@ class ReportQueryBuilder
 
         if (isset($field['as'])) {
             $expr .= ' as `' . str_replace('`', '', $field['as']) . '`';
+        } elseif (array_key_exists($field['expr'], self::VIRTUAL_COLUMNS)) {
+            // Unaliased, the result column would be named after the whole
+            // expression - CONCAT_WS and all - and that is what the export
+            // header would read.
+            [, $name] = explode('.', $field['expr'], 2);
+            $expr .= ' as `' . $name . '`';
         }
 
         return $expr;
@@ -746,6 +803,25 @@ class ReportQueryBuilder
                     'description' => $this->getFieldDescription($column, $table),
                     'hidden'      => $hidden,
                 ];
+            }
+
+            // Virtual fields sit with the table they read from, at the top of
+            // it, so the whole name is the first thing offered rather than
+            // something you only find by knowing to add two columns.
+            foreach (self::VIRTUAL_COLUMNS as $expr => $sql) {
+                [$virtualTable, $name] = explode('.', $expr, 2);
+                if ($virtualTable !== $table) {
+                    continue;
+                }
+                array_unshift($tableFields, [
+                    'name'        => $name,
+                    'expression'  => $expr,
+                    'type'        => 'string',
+                    'category'    => $this->getFieldCategory('string'),
+                    'label'       => $this->humanizeColumnName($name, $table),
+                    'description' => $this->getFieldDescription($name, $table),
+                    'hidden'      => false,
+                ]);
             }
 
             $fields[$table] = [
@@ -866,7 +942,8 @@ class ReportQueryBuilder
             'employees' => [
                 'id'              => 'Technician Record ID',
                 'employee_number' => 'Employee No.',
-                'first_name'      => 'Technician Name',
+                'technician'      => 'Technician',
+                'first_name'      => 'Technician First Name',
                 'last_name'       => 'Technician Surname',
             ],
         ];
